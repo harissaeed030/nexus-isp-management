@@ -14,6 +14,8 @@ The existing `HsgqG04rAdapter` is deliberately inventory-only. It advertises no 
 
 The hosted NEXUS release notes also say the network connector must remain disabled until real-device tests and security gates pass. The local SQLite app and Cloudflare Worker/D1 app are separate environments; do not assume their data or releases are interchangeable.
 
+The local MikroTik API routes already include live PPPoE create/update/suspend/restore operations. This branch adds a fail-closed guard: those live writes return HTTP 423 unless `NEXUS_ROUTER_WRITES_ENABLED=true` is deliberately set by an operator. The example environment sets it to `false`. Read-only status and inventory routes are not disabled by this guard. Do not enable the flag for the production router during the current phase.
+
 ### KusumaVision HSGQ driver
 
 The current KusumaVision source contains an HSGQ driver for genuine Shenzhen HS Fiber devices reporting enterprise OID `1.3.6.1.4.1.50224`. It has GPON and EPON table paths and is explicitly marked experimental / not verified on the maintainer's own test OLT.
