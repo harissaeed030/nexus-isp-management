@@ -58,6 +58,10 @@ function decrypt(value) {
 
 export const credentialCrypto = { encrypt, decrypt };
 
+// Live PPPoE provisioning is fail-closed until an operator explicitly enables it.
+export const routerWritesEnabled = () => process.env.NEXUS_ROUTER_WRITES_ENABLED === "true";
+const writesDisabledMessage = "Router provisioning is disabled. Keep it disabled until staging tests and explicit operator approval are complete.";
+
 const validPppoeName = value =>
   typeof value === "string" && /^[a-zA-Z0-9_.@-]{1,64}$/.test(value);
 
@@ -161,6 +165,7 @@ export function registerMikroTikRoutes(app, { db, auth, id, audit, fail }) {
     })));
 
   app.post("/api/v1/routers/:id/pppoe/secrets", auth, async (req, res) => {
+    if (!routerWritesEnabled()) return fail(res, 423, writesDisabledMessage);
     const body = req.body || {};
     if (!validPppoeName(body.name) || typeof body.password !== "string" ||
         body.password.length < 8 || body.password.length > 128 || !validProfile(body.profile)) {
@@ -196,6 +201,7 @@ export function registerMikroTikRoutes(app, { db, auth, id, audit, fail }) {
   }
 
   app.patch("/api/v1/routers/:id/pppoe/secrets/:name", auth, async (req, res) => {
+    if (!routerWritesEnabled()) return fail(res, 423, writesDisabledMessage);
     const fields = {};
     const body = req.body || {};
     if (body.password !== undefined) {
@@ -225,6 +231,7 @@ export function registerMikroTikRoutes(app, { db, auth, id, audit, fail }) {
 
   for (const [action, disabled] of [["suspend", "yes"], ["restore", "no"]]) {
     app.post("/api/v1/routers/:id/pppoe/secrets/:name/" + action, auth, async (req, res) => {
+      if (!routerWritesEnabled()) return fail(res, 423, writesDisabledMessage);
       if (!validPppoeName(req.params.name)) return fail(res, 400, "Invalid PPPoE username.");
       const router = getRouter(req.params.id, req.user.tenant_id);
       if (!router) return fail(res, 404, "Router not found.");
