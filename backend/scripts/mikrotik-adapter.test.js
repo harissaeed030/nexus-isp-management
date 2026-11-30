@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 process.env.ROUTER_CREDENTIAL_KEY="11".repeat(32);
-const {credentialCrypto}=await import("../src/routes/mikrotik.routes.js");
+const {credentialCrypto,routerWritesAreEnabled}=await import("../src/routes/mikrotik.routes.js");
 const {safeRouterError}=await import("../src/services/mikrotik-api.js");
 const {MockMikroTikApi}=await import("../src/services/mock-mikrotik-api.js");
 const {permissionFor,roleHasPermission}=await import("../src/lib/permissions.js");
@@ -23,4 +23,16 @@ test("router inventory and live provisioning use distinct permissions",()=>{
  assert.equal(roleHasPermission("noc","routers.provision"),true);
  assert.equal(roleHasPermission("technician","routers.provision"),false);
  assert.equal(roleHasPermission("billing","routers.provision"),false);
+});
+
+test("live MikroTik writes remain disabled unless explicitly enabled",()=>{
+ const previous=process.env.NEXUS_ROUTER_WRITES_ENABLED;
+ delete process.env.NEXUS_ROUTER_WRITES_ENABLED;
+ assert.equal(routerWritesAreEnabled(),false);
+ process.env.NEXUS_ROUTER_WRITES_ENABLED="false";
+ assert.equal(routerWritesAreEnabled(),false);
+ process.env.NEXUS_ROUTER_WRITES_ENABLED="true";
+ assert.equal(routerWritesAreEnabled(),true);
+ if(previous===undefined) delete process.env.NEXUS_ROUTER_WRITES_ENABLED;
+ else process.env.NEXUS_ROUTER_WRITES_ENABLED=previous;
 });
