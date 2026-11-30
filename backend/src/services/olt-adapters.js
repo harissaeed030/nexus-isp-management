@@ -7,11 +7,13 @@
  * certify a particular HSGQ model, firmware, or writable operation.
  */
 export function classifyHsgqSnmpIdentity(value) {
- const oid=String(value??"").trim().replace(/^\\./,"");
- if(!/^\\d+(?:\\.\\d+)*$/.test(oid)) {
+ const raw=String(value??"").trim();
+ const oid=raw.startsWith(".")?raw.slice(1):raw;
+ const arcs=oid.split(".");
+ const isNumericOid=arcs.length>0&&arcs.every(arc=>arc.length>0&&[...arc].every(ch=>ch>="0"&&ch<="9"));
+ if(!isNumericOid) {
   return {valid:false,vendorFamily:"unknown",enterpriseId:null,g04rDriverVerified:false,reason:"A numeric SNMP sysObjectID is required; a web/cloud URL is not an SNMP OID."};
  }
- const arcs=oid.split(".");
  const prefix=["1","3","6","1","4","1"];
  if(arcs.length<=prefix.length||!prefix.every((arc,index)=>arcs[index]===arc)) {
   return {valid:true,vendorFamily:"unknown",enterpriseId:null,g04rDriverVerified:false,reason:"The OID is numeric but does not use the standard enterprise OID prefix."};
