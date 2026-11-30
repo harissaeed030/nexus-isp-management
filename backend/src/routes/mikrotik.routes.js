@@ -58,6 +58,15 @@ function decrypt(value) {
 
 export const credentialCrypto = { encrypt, decrypt };
 
+export const routerWritesAreEnabled = () =>
+  process.env.NEXUS_ROUTER_WRITES_ENABLED === "true";
+
+function writesLocked(res) {
+  if (routerWritesAreEnabled()) return false;
+  fail(res, 423, "MikroTik changes are locked. Enable NEXUS_ROUTER_WRITES_ENABLED only after lab testing and explicit approval.");
+  return true;
+}
+
 const validPppoeName = value =>
   typeof value === "string" && /^[a-zA-Z0-9_.@-]{1,64}$/.test(value);
 
@@ -161,6 +170,7 @@ export function registerMikroTikRoutes(app, { db, auth, id, audit, fail }) {
     })));
 
   app.post("/api/v1/routers/:id/pppoe/secrets", auth, async (req, res) => {
+    if (writesLocked(res)) return;
     const body = req.body || {};
     if (!validPppoeName(body.name) || typeof body.password !== "string" ||
         body.password.length < 8 || body.password.length > 128 || !validProfile(body.profile)) {
@@ -196,6 +206,7 @@ export function registerMikroTikRoutes(app, { db, auth, id, audit, fail }) {
   }
 
   app.patch("/api/v1/routers/:id/pppoe/secrets/:name", auth, async (req, res) => {
+    if (writesLocked(res)) return;
     const fields = {};
     const body = req.body || {};
     if (body.password !== undefined) {
