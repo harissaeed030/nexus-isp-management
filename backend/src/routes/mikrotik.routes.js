@@ -236,6 +236,7 @@ export function registerMikroTikRoutes(app, { db, auth, id, audit, fail }) {
 
   for (const [action, disabled] of [["suspend", "yes"], ["restore", "no"]]) {
     app.post("/api/v1/routers/:id/pppoe/secrets/:name/" + action, auth, async (req, res) => {
+      if (writesLocked(res)) return;
       if (!validPppoeName(req.params.name)) return fail(res, 400, "Invalid PPPoE username.");
       const router = getRouter(req.params.id, req.user.tenant_id);
       if (!router) return fail(res, 404, "Router not found.");
