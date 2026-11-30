@@ -63,7 +63,7 @@ export const routerWritesAreEnabled = () =>
 
 function writesLocked(res) {
   if (routerWritesAreEnabled()) return false;
-  fail(res, 423, "MikroTik changes are locked. Enable NEXUS_ROUTER_WRITES_ENABLED only after lab testing and explicit approval.");
+  res.status(423).json({ success: false, error: "MikroTik changes are locked. Enable NEXUS_ROUTER_WRITES_ENABLED only after lab testing and explicit approval." });
   return true;
 }
 
