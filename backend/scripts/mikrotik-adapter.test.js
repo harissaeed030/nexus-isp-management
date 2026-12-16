@@ -1,9 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 process.env.ROUTER_CREDENTIAL_KEY="11".repeat(32);
-const {credentialCrypto}=await import("../src/routes/mikrotik.routes.js");
+const {credentialCrypto,routerWritesEnabled}=await import("../src/routes/mikrotik.routes.js");
 const {safeRouterError}=await import("../src/services/mikrotik-api.js");
-const {routerWritesEnabled}=await import("../src/routes/mikrotik.routes.js");
 const {MockMikroTikApi}=await import("../src/services/mock-mikrotik-api.js");
 const {permissionFor,roleHasPermission}=await import("../src/lib/permissions.js");
 test("MikroTik provisioning is opt-in and disabled by default",()=>{assert.equal(routerWritesEnabled({}),false);assert.equal(routerWritesEnabled({NEXUS_ROUTER_WRITES_ENABLED:"false"}),false);assert.equal(routerWritesEnabled({NEXUS_ROUTER_WRITES_ENABLED:"true"}),true);});
