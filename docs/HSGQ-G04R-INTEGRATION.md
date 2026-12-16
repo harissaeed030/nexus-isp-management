@@ -38,6 +38,10 @@ All endpoints require a bearer token and tenant-scoped permission.
 - GET/POST /api/v1/olt-alarms; PATCH /api/v1/olt-alarms/:id/clear
 - GET /api/v1/olts/:id/monitoring
 
+## Release gate
+
+HSGQ-G04R polling and configuration remain disabled in this branch. The model name alone is not enough to implement a reliable driver: the exact firmware build and vendor interface contract are required. Do not interpret manually entered ONU optical/status fields as live telemetry. Start with read-only lab polling and sanitized response fixtures; keep all configuration writes unavailable until a separate review.
+
 ## Needed from HSGQ before live monitoring
 1. Official Open API documentation, endpoint schemas, auth method, API version, and whether API is local or cloud-only.
 2. SNMP version, read-only configuration instructions, MIB files and OIDs for chassis health, PON state, ONU discovery/registration, optical Rx/Tx power and alarm/event tables.
