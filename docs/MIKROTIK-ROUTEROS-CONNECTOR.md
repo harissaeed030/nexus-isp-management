@@ -1,13 +1,14 @@
 # NEXUS MikroTik RouterOS Connector
 
-Status: implementation contract and safety boundary (2026-11-23). This document does **not** claim a live router connection.
+Status: implementation contract and safety boundary (2026-12-21). This document does **not** claim a live router connection.
 
 ## Current verified state
 
 - Production Worker stores router inventory and encrypts a supplied router password in `network_devices.credential_password_cipher`.
 - The production API deliberately returns HTTP 501 for `/api/network/devices/*` live operations. Inventory is not a live connection.
 - The production Worker has no RouterOS TCP/API-SSL client. Cloudflare Workers should not be used as a raw TCP client to a private LAN router.
-- Target device: MikroTik RB750Gr3 / hEX, RouterOS 7.25. Target PPPoE mode: existing PPPoE customers.
+- Confirmed target: MikroTik RB750Gr3 / hEX, RouterOS 7.25.3, physically local to the operator. PPPoE integration is the intended use case.
+- Availability of an always-on Linux host on the router LAN, LAN IP addressing, and the router's API-SSL certificate are not yet confirmed.
 
 ## Required topology
 
@@ -20,7 +21,7 @@ Cloudflare Pages + NEXUS Worker + D1
     | queued, signed HTTPS jobs/results (outbound only)
 LAN connector (Node.js service on an always-on Linux host)
     | RouterOS API-SSL over LAN, TCP 8729
-MikroTik RB750Gr3 / hEX
+MikroTik RB750Gr3 / hEX (RouterOS 7.25.3)
 ```
 
 The connector initiates outbound HTTPS to NEXUS; do not expose RouterOS API (8728/8729), Winbox, SSH, or the router management page to the public internet. A phone that is switched off or loses connectivity cannot act as an always-on connector. If no always-on LAN host exists, live integration remains pending.
@@ -34,13 +35,18 @@ The connector initiates outbound HTTPS to NEXUS; do not expose RouterOS API (872
 - The connector must not accept inbound internet connections. Use outbound polling or outbound long-poll/WebSocket only.
 - Store RouterOS credentials only in the connector's protected local secret store; do not return them to the browser or include them in job payloads.
 
-## RouterOS setup
+## RB750Gr3 / RouterOS 7.25.3 setup
 
-1. Create a dedicated RouterOS user for NEXUS with the minimum required policy. Start with read-only access.
-2. Enable API-SSL only on the trusted LAN interface and restrict it with the RouterOS input firewall to the connector host's LAN IP.
-3. Use a valid TLS certificate where feasible and verify the server certificate. Do not disable certificate verification in production.
-4. Use TCP 8729 only. Do not use plaintext API TCP 8728 over untrusted networks.
-5. Confirm the router's clock, RouterOS 7.25 version, LAN reachability, and API-SSL certificate before pairing.
+1. Confirm the router's LAN management IP from its local configuration; do not guess it or expose it publicly.
+2. Confirm the connector host has a stable LAN IP and can reach the router locally.
+3. Create a dedicated RouterOS user for NEXUS with read-only policy only for the first phase. Do not use the built-in full-access account.
+4. Enable API-SSL only on the trusted LAN interface and restrict it with the RouterOS input firewall to the connector host's LAN IP.
+5. Use a trusted TLS certificate whose subject/SAN matches the address used by the connector. Keep certificate verification enabled.
+6. Use TCP 8729 only. Do not use plaintext API TCP 8728 over untrusted networks.
+7. Verify router clock, identity, board name, exact RouterOS version (7.25.3), LAN reachability, and API-SSL certificate before pairing.
+8. Keep RouterOS configuration backup available before any future approved configuration work.
+
+Do not paste router passwords, private keys, API credentials, or public management addresses into chat or GitHub. Configure credentials directly in a protected local secret store.
 
 ## First release: read-only commands only
 
@@ -85,7 +91,9 @@ All SQL reads/writes must include `organization_id`; connector credentials must 
 6. PPPoE active-session results are timestamped and sanitized.
 7. Credential rotation and connector revocation immediately prevent further polling.
 8. Staging tests pass before any production release; production D1 migration is additive and backed up.
+9. RB750Gr3 / RouterOS 7.25.3 read-only identity, resource, and PPPoE active-session checks pass on the local LAN.
+10. Verify no write flag is enabled and inspect router logs/configuration before and after acceptance to confirm no configuration mutation.
 
 ## Deployment gate
 
-Do not remove the current HTTP 501 guard or advertise live MikroTik features until a real RB750Gr3 has passed the acceptance tests. Do not deploy an untested connector or alter production D1 data as part of this specification-only change.
+Do not remove the current HTTP 501 guard or advertise live MikroTik features until a real RB750Gr3 / RouterOS 7.25.3 has passed the acceptance tests. Do not deploy an untested connector or alter production D1 data as part of this specification-only change.
