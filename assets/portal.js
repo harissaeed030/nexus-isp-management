@@ -147,6 +147,37 @@
     }
   });
 
+  $("#passwordForm")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = Object.fromEntries(new FormData(form));
+    const message = $("#passwordMessage");
+    message.textContent = "";
+    if (values.newPassword !== values.confirmPassword) {
+      message.textContent = "New password and confirmation do not match.";
+      return;
+    }
+    if (values.newPassword.length < 8) {
+      message.textContent = "New password must be at least 8 characters.";
+      return;
+    }
+    const submit = form.querySelector("button[type=submit], button:not([type])");
+    if (submit) submit.disabled = true;
+    try {
+      await api("/password", {
+        method: "PUT",
+        body: JSON.stringify({ currentPassword: values.currentPassword, newPassword: values.newPassword }),
+      });
+      form.reset();
+      showLogin();
+      $("#loginError").textContent = "Password changed. Please sign in with your new password.";
+    } catch (error) {
+      message.textContent = error.message;
+    } finally {
+      if (submit) submit.disabled = false;
+    }
+  });
+
   $("#logout").addEventListener("click", async () => {
     try { await api("/auth/logout", { method: "POST" }); } catch {}
     showLogin();
