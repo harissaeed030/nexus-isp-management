@@ -354,6 +354,7 @@ if(path.match(/^\/api\/network\/devices\/[^/]+$/)&&m==='GET')return await getNet
 if(path.match(/^\/api\/network\/devices\/[^/]+$/)&&m==='PUT')return await updateNetworkDevice(request,env,path,orgId,userId,ip);
 if(path.match(/^\/api\/network\/devices\/[^/]+$/)&&m==='DELETE')return await delNetworkDevice(env,path,orgId,userId,ip);
 if(path==='/api/network/status'&&m==='GET')return await networkStatus(env,orgId);
+if(/^\/api\/tr069\/devices\/[^/]+\/(reboot|wifi)$/.test(path)&&!tr069SensitiveActionAllowed(role))return json({error:'Only the workspace owner or admin may request CPE reboot or Wi-Fi changes.'},403);
 if(path==='/api/acs/connections'&&m==='GET')return await listAcsConnections(env,orgId);
 if(path==='/api/acs/connections'&&m==='POST')return await createAcsConnection(request,env,orgId,userId,ip);
 if(path.match(/^\/api\/acs\/connections\/[^/]+\/test$/)&&m==='POST')return await testAcsConnection(env,path,orgId,userId,ip);
@@ -1140,6 +1141,7 @@ async function getTr069Parameters(env,path,oid,uid,ip){
  await auditTr069(env,oid,uid,row.id,row.acs_connection_id,'read_parameters',null,null,null,'success',null,ip);return json({data:params});
 }
 export function buildGenieAcsTask(taskName,taskOptions={}){return{name:taskName,...taskOptions}}
+export function tr069SensitiveActionAllowed(role){return role==='owner'||role==='admin'}
 export function tr069WriteAllowed(env,taskName){
  const mutatingTasks=new Set(['reboot','setParameterValues','addObject','deleteObject','factoryReset','download']);
  return !mutatingTasks.has(taskName)||env?.NEXUS_TR069_WRITES_ENABLED==='true';
