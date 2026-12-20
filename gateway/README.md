@@ -18,7 +18,7 @@ Requirements: Node.js 22.13+, WireGuard installed and active, a WireGuard peer f
 
 1. Clone the NEXUS repository on the VPS and install no additional npm dependencies for the gateway.
 2. Configure a dedicated read-only RouterOS user and API-SSL access manually after reviewing the current RB750Gr3 configuration. Do not enable plaintext API 8728.
-3. Create a root-owned environment file outside the repository. Example variable names (replace values locally; do not commit them):
+3. Generate separate random URL-safe secrets with `openssl rand -hex 32` and create a root-owned environment file outside the repository. Example variable names (replace values locally; do not commit them):
 
 ```sh
 BIND_HOST=127.0.0.1
