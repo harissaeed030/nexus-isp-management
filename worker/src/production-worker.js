@@ -327,6 +327,22 @@ async function wireguardApi(request,env,path,m,orgId,userId,ip){
   const peers=(rows.results||[]).map(p=>{const age=p.last_handshake_at?Date.now()-Date.parse(p.last_handshake_at):Infinity;return{id:p.id,name:p.name,routerId:p.router_id,publicKey:p.public_key,assignedIp:p.assigned_ip,status:p.status==='revoked'?'revoked':age<180000?'online':p.status==='pending'?'pending':p.status==='approved'?'approved':'offline',lastHandshakeAt:p.last_handshake_at,lastEndpoint:p.last_endpoint,provisioningApprovedAt:p.provisioning_approved_at,createdAt:p.created_at}});
   return json({success:true,configured:true,data:{endpointHost:s.endpoint_host,endpointPort:s.endpoint_port,serverPublicKey:s.server_public_key,addressPool:s.address_pool,enabled:Boolean(s.enabled),peers}})
  }
+ if(path==='/api/wireguard/router-status'&&m==='GET'){
+  const routerId=new URL(request.url).searchParams.get('routerId')||'';
+  if(!/^[a-zA-Z0-9_-]{1,128}$/.test(routerId)||!env.NEXUS_WG_GATEWAY_ROUTER_ID||routerId!==env.NEXUS_WG_GATEWAY_ROUTER_ID)return json({error:'No approved private WireGuard gateway is configured for this router'},409);
+  const router=await env.DB.prepare('SELECT id FROM network_devices WHERE id=? AND organization_id=?').bind(routerId,orgId).first();
+  if(!router)return json({error:'Router not found in this organization'},404);
+  let gatewayUrl;try{gatewayUrl=new URL(env.NEXUS_WG_GATEWAY_URL||'');if(gatewayUrl.protocol!=='https:')throw new Error('https required')}catch{return json({error:'Private WireGuard gateway is not configured securely'},503)}
+  if(typeof env.NEXUS_WG_GATEWAY_TOKEN!=='string'||env.NEXUS_WG_GATEWAY_TOKEN.length<32)return json({error:'Private WireGuard gateway credential is not configured'},503);
+  try{
+   const response=await fetch(new URL('/v1/router/status',gatewayUrl),{method:'GET',headers:{Authorization:'Bearer '+env.NEXUS_WG_GATEWAY_TOKEN,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(7000)});
+   if(!response.ok)return json({error:'Private router gateway unavailable',gatewayStatus:response.status},502);
+   const data=await response.json();
+   if(data?.ok!==true||!data?.device||!data?.wireguard)return json({error:'Private router gateway returned an invalid status response'},502);
+   await audit(env,orgId,userId,'wireguard_router_status','Read-only RouterOS status via private WireGuard gateway',ip);
+   return json({success:true,source:'private-wireguard-gateway',data})
+  }catch(error){return json({error:'Private WireGuard router status check failed',errorType:safeErrorType(error)},502)}
+ }
  if(path==='/api/wireguard/site'&&m==='PUT'){
   const b=await parseBody(request);if(!wgValidHost(b?.endpointHost)||!Number.isInteger(Number(b.endpointPort))||Number(b.endpointPort)<1||Number(b.endpointPort)>65535||!wgValidKey(b.serverPublicKey)||(b.addressPool!==undefined&&!/^10\.\d{1,2}\.\d{1,3}\.0\/24$/.test(b.addressPool)))return json({error:'Provide a valid public endpoint, UDP port, server public key and IPv4 /24 pool'},400);
   const s=await site();if(s)await env.DB.prepare('UPDATE wireguard_sites SET endpoint_host=?,endpoint_port=?,server_public_key=?,address_pool=?,updated_at=datetime(\'now\') WHERE organization_id=?').bind(b.endpointHost,Number(b.endpointPort),b.serverPublicKey,b.addressPool||s.address_pool,orgId).run();
