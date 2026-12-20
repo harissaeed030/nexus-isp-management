@@ -54,6 +54,12 @@ Allow-list only these read-only RouterOS paths initially:
 
 The first release must not enable, disable, add, remove, or modify PPP secrets, profiles, interfaces, firewall rules, or router configuration. Do not reboot the router. Return a timestamped connection result and sanitized session metadata; never infer that a customer is online from an old cached result.
 
+## Local backend feature flags
+
+- `NEXUS_ROUTER_ADAPTER=live` is required to select the real RouterOS adapter; any other value leaves live access disabled.
+- `NEXUS_ROUTER_WRITES_ENABLED=false` is the safe default. PPPoE create/update/suspend/restore routes return HTTP 503 until this is explicitly set to `true` after lab acceptance.
+- Do not enable provisioning on the public hosted Worker. The LAN connector architecture and the hosted Worker API are separate integration layers.
+
 ## Later write operations (disabled until separately reviewed)
 
 PPPoE provisioning, disconnect, speed/profile changes, and service suspension require a separate explicit approval, tenant permission check, idempotency key, audit record, command allow-list, confirmation UI, and rollback plan. A write operation must never be accepted merely because a caller can access router inventory.
