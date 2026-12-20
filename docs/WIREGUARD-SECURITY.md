@@ -1,0 +1,11 @@
+# WireGuard security notes
+- NEXUS stores public keys and peer metadata only. It never returns or persists WireGuard private keys.
+- Router private key stays on the MikroTik; VPS private key stays on the VPS with root-only permissions.
+- Peer creation, preview and approval do not apply RouterOS changes.
+- Owner/admin role is required for all WireGuard management operations.
+- The VPS observer uses a dedicated bearer token; set a random secret of at least 32 characters and rotate after disclosure.
+- Require HTTPS for observer callbacks. Public firewall exposure should be limited to the WireGuard UDP port.
+- Never expose TCP 8728/8729, WinBox 8291, SSH 22 or WebFig.
+- Restrict VPN forwarding between peers and management subnets. Apply least-privilege firewall rules.
+- Do not mark peers online from configuration state. Online status requires a recent observed handshake.
+- Back up and inspect the MikroTik before provisioning. Stop on any existing interface, peer or address conflict.
