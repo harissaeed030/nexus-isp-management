@@ -6,12 +6,12 @@ const json=(res,status,body)=>{const data=JSON.stringify(body);res.writeHead(sta
 export function isPrivateWireGuardIPv4(value){
  if(typeof value!=="string")return false;
  const parts=value.split(".");
- if(parts.length!==4||parts.some(p=>!/^\\d{1,3}$/.test(p)||Number(p)>255))return false;
+ if(parts.length!==4||parts.some(p=>! /^\d{1,3}$/.test(p)||Number(p)>255))return false;
  const [a,b]=parts.map(Number);
  return a===10||(a===172&&b>=16&&b<=31)||(a===192&&b===168);
 }
 function authorized(req,token){
- const supplied=(req.headers.authorization||"").replace(/^Bearer\\s+/i,"");
+ const supplied=(req.headers.authorization||"").replace(/^Bearer\s+/i,"");
  if(typeof token!=="string"||!/^[A-Za-z0-9_-]{32,}$/.test(token)||supplied.length!==token.length)return false;
  const a=Buffer.from(supplied),b=Buffer.from(token);
  return a.length===b.length&&timingSafeEqual(a,b);
@@ -28,7 +28,7 @@ export function createGatewayServer({env=process.env,adapterFactory=createMikroT
   const required=["MIKROTIK_WG_HOST","MIKROTIK_WG_USERNAME","MIKROTIK_WG_PASSWORD","NEXUS_WG_GATEWAY_TOKEN"];
   if(required.some(k=>typeof env[k]!=="string"||!env[k]))return json(res,503,{error:"Gateway configuration incomplete"});
   const host=env.MIKROTIK_WG_HOST;
-  if(!/^(?:10|172|192)\./.test(host)||/[\s/]/.test(host))return json(res,503,{error:"Router host must be a private WireGuard IPv4 address"});
+  if(!isPrivateWireGuardIPv4(host))return json(res,503,{error:"Router host must be a private WireGuard IPv4 address"});
   let api;
   try{
    api=adapterFactory({host,port:Number(env.MIKROTIK_WG_API_PORT||8729),username:env.MIKROTIK_WG_USERNAME,password:env.MIKROTIK_WG_PASSWORD,timeout:5000,tlsOptions:{rejectUnauthorized:true}});
