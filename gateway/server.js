@@ -75,6 +75,7 @@ export function createGatewayServer({env=process.env,adapterFactory=createMikroT
   if(now-bucket.start>60000){bucket.start=now;bucket.count=0}bucket.count++;attempts.set(ip,bucket);
   if(bucket.count>30)return json(res,429,{error:"Rate limit exceeded"});
   if(new URL(req.url,"http://localhost").pathname==="/health")return json(res,200,{ok:true,service:"nexus-wireguard-router-gateway"});
+  if(!isPrivateWireGuardIPv4(env.MIKROTIK_WG_HOST)||["MIKROTIK_WG_USERNAME","MIKROTIK_WG_PASSWORD","NEXUS_WG_GATEWAY_TOKEN"].some(k=>typeof env[k]!=="string"||!env[k]))return json(res,503,{ok:false,error:"Gateway configuration incomplete or router host is not private"});
   try{
    const data=await collectRouterStatus(env,adapterFactory,wgDump);
    await publishHandshakeObservations(data.wireguard.peers,env);
