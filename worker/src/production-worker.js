@@ -303,7 +303,9 @@ export function nextWireGuardAddress(rows,pool='10.77.0.0/24'){
  throw new Error('WireGuard address pool is exhausted')
 }
 const wgValidKey=v=>typeof v==='string'&&/^[A-Za-z0-9+/]{43}=$/.test(v);
-const wgValidHost=v=>typeof v==='string'&&v.length<=253&&(/^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(v)||/^(?:\d{1,3}\.){3}\d{1,3}$/.test(v));
+const wgValidIPv4=v=>typeof v==='string'&&/^(?:\d{1,3}\.){3}\d{1,3}$/.test(v)&&v.split('.').every(part=>Number(part)<=255);
+const wgValidHost=v=>typeof v==='string'&&v.length<=253&&(wgValidIPv4(v)||(!/^(?:\d+\.){3}\d+$/.test(v)&&/^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(v)));
+const wgValidPool=v=>typeof v==='string'&&/^10\.\d{1,3}\.\d{1,3}\.0\/24$/.test(v)&&v.split('/')[0].split('.').every(part=>Number(part)<=255);
 const wgSafe=v=>String(v??'').replace(/[\r\n\t]/g,' ').slice(0,180);
 async function wireguardAgent(request,env){
  const expected=env.NEXUS_WG_AGENT_TOKEN||'',supplied=(request.headers.get('Authorization')||'').replace(/^Bearer\s+/i,'');
@@ -344,7 +346,7 @@ async function wireguardApi(request,env,path,m,orgId,userId,ip){
   }catch(error){return json({error:'Private WireGuard router status check failed',errorType:safeErrorType(error)},502)}
  }
  if(path==='/api/wireguard/site'&&m==='PUT'){
-  const b=await parseBody(request);if(!wgValidHost(b?.endpointHost)||!Number.isInteger(Number(b.endpointPort))||Number(b.endpointPort)<1||Number(b.endpointPort)>65535||!wgValidKey(b.serverPublicKey)||(b.addressPool!==undefined&&!/^10\.\d{1,2}\.\d{1,3}\.0\/24$/.test(b.addressPool)))return json({error:'Provide a valid public endpoint, UDP port, server public key and IPv4 /24 pool'},400);
+  const b=await parseBody(request);if(!wgValidHost(b?.endpointHost)||!Number.isInteger(Number(b.endpointPort))||Number(b.endpointPort)<1||Number(b.endpointPort)>65535||!wgValidKey(b.serverPublicKey)||(b.addressPool!==undefined&&!wgValidPool(b.addressPool)))return json({error:'Provide a valid public endpoint, UDP port, server public key and IPv4 /24 pool'},400);
   const s=await site();if(s)await env.DB.prepare('UPDATE wireguard_sites SET endpoint_host=?,endpoint_port=?,server_public_key=?,address_pool=?,updated_at=datetime(\'now\') WHERE organization_id=?').bind(b.endpointHost,Number(b.endpointPort),b.serverPublicKey,b.addressPool||s.address_pool,orgId).run();
   else await env.DB.prepare('INSERT INTO wireguard_sites(id,organization_id,endpoint_host,endpoint_port,server_public_key,address_pool) VALUES(?,?,?,?,?,?)').bind(uuid(),orgId,b.endpointHost,Number(b.endpointPort),b.serverPublicKey,b.addressPool||'10.77.0.0/24').run();
   await audit(env,orgId,userId,'configure_wireguard_endpoint','WireGuard endpoint metadata',ip);return json({success:true,data:{configured:true}})
