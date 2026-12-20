@@ -1,7 +1,7 @@
 # NEXUS WireGuard VPN — MikroTik RouterOS 7.25.3
 
 ## Architecture
-NEXUS is hosted software and cannot reach a private tunnel address unless its backend runtime has a route into that VPN. Use a public VPS as the WireGuard endpoint. Attach the NEXUS backend runtime to that private network, or expose a tightly scoped private service gateway from the backend to the VPS. The MikroTik initiates an outbound tunnel. Expose only the chosen WireGuard UDP port publicly; never expose RouterOS API, WinBox, SSH or WebFig.
+NEXUS is hosted software and cannot open a TCP connection directly to a local router. Use a public VPS as the WireGuard endpoint. The MikroTik initiates an outbound tunnel to the VPS. A fixed read-only gateway runs on that same VPS, reaches the router's private WireGuard IP, and is exposed to the Cloudflare Worker only through an outbound Cloudflare Tunnel. The Worker never receives arbitrary RouterOS commands or private router credentials. Expose only the chosen WireGuard UDP port publicly; never expose RouterOS API, WinBox, SSH or WebFig.
 
 ## Hardware
 MikroTik RB750Gr3, RouterOS 7.25.3.
