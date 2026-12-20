@@ -3,10 +3,18 @@ import { timingSafeEqual } from "node:crypto";
 import { createMikroTikAdapter } from "../backend/src/services/mikrotik-api.js";
 
 const json=(res,status,body)=>{const data=JSON.stringify(body);res.writeHead(status,{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","content-length":Buffer.byteLength(data)});res.end(data)};
+export function isPrivateWireGuardIPv4(value){
+ if(typeof value!=="string")return false;
+ const parts=value.split(".");
+ if(parts.length!==4||parts.some(p=>!/^\\d{1,3}$/.test(p)||Number(p)>255))return false;
+ const [a,b]=parts.map(Number);
+ return a===10||(a===172&&b>=16&&b<=31)||(a===192&&b===168);
+}
 function authorized(req,token){
- const supplied=(req.headers.authorization||"").replace(/^Bearer\s+/i,"");
- if(typeof token!=="string"||token.length<32||supplied.length!==token.length)return false;
- return timingSafeEqual(Buffer.from(supplied),Buffer.from(token));
+ const supplied=(req.headers.authorization||"").replace(/^Bearer\\s+/i,"");
+ if(typeof token!=="string"||!/^[A-Za-z0-9_-]{32,}$/.test(token)||supplied.length!==token.length)return false;
+ const a=Buffer.from(supplied),b=Buffer.from(token);
+ return a.length===b.length&&timingSafeEqual(a,b);
 }
 export function createGatewayServer({env=process.env,adapterFactory=createMikroTikAdapter}={}){
  const attempts=new Map();
