@@ -52,7 +52,7 @@ export function registerWireGuardRoutes(app,{db,auth,id,audit,fail}){
   if(!p)return fail(res,404,"WireGuard peer not found.");if(p.status==="revoked")return fail(res,409,"Revoked peers cannot be provisioned.");
   const safeName=p.name.replace(/[^a-zA-Z0-9 _.-]/g,"");
   const config=["# Preview only - no RouterOS commands executed","/interface wireguard add name=wg-nexus listen-port=51821 mtu=1420","/ip address add address="+p.assigned_ip+"/32 interface=wg-nexus comment=\"NEXUS VPN - "+safeName+"\"","/interface wireguard peers add interface=wg-nexus public-key=\""+p.server_public_key+"\" endpoint-address=\""+p.endpoint_host+"\" endpoint-port="+p.endpoint_port+" allowed-address=10.77.0.1/32 persistent-keepalive=25s"].join("\n");
-  res.json({success:true,data:{peer:publicPeer(p),routerPublicKey:p.public_key,serverPublicKey:p.server_public_key,endpoint:p.endpoint_host+":"+p.endpoint_port,assignedIp:p.assigned_ip,configurationPreview:config,warning:"Preview only. No RouterOS command has been executed. Check for existing interfaces, addresses, peers and firewall rules before applying."}});
+  res.json({success:true,data:{peer:publicPeer(p),routerPublicKey:p.public_key,serverPublicKey:p.server_public_key,endpoint:p.endpoint_host+":"+p.endpoint_port,assignedIp:p.assigned_ip,configurationPreview:config,vpsPeerCommand:"wg set wg0 peer "+p.public_key+" allowed-ips "+p.assigned_ip+"/32",warning:"Preview only. No RouterOS command has been executed. Check for existing interfaces, addresses, peers and firewall rules before applying."}});
  });
  app.post("/api/v1/wireguard/peers/:id/approve",auth,ownerOnly,(req,res)=>{
   const p=db.prepare("SELECT * FROM wireguard_peers WHERE id=? AND tenant_id=?").get(req.params.id,req.user.tenant_id);if(!p)return fail(res,404,"WireGuard peer not found.");if(p.status==="revoked")return fail(res,409,"Revoked peer cannot be approved.");
@@ -68,7 +68,8 @@ export function registerWireGuardRoutes(app,{db,auth,id,audit,fail}){
   if(!agentAuthorized(req))return fail(res,401,"Invalid WireGuard observer credential.");
   const b=req.body||{};if(!validKey(b.publicKey)||typeof b.handshakeAt!=="string"||!Number.isFinite(Date.parse(b.handshakeAt)))return fail(res,400,"Valid publicKey and handshakeAt are required.");
   const p=db.prepare("SELECT * FROM wireguard_peers WHERE public_key=? AND status IN ('approved','online','offline')").get(b.publicKey);if(!p)return fail(res,404,"Approved WireGuard peer not found.");
-  db.prepare("UPDATE wireguard_peers SET last_handshake_at=?,last_endpoint=?,status='online',updated_at=CURRENT_TIMESTAMP WHERE id=?").run(new Date(b.handshakeAt).toISOString(),safeEvent(b.endpoint),p.id);
+  const parsed=Date.parse(b.handshakeAt),at=new Date(parsed).toISOString();if(parsed>Date.now()+60000)return fail(res,400,"Handshake timestamp is too far in the future.");if(p.last_handshake_at&&parsed<Date.parse(p.last_handshake_at))return fail(res,409,"Stale handshake observation rejected.");
+  db.prepare("UPDATE wireguard_peers SET last_handshake_at=?,last_endpoint=?,status='online',updated_at=CURRENT_TIMESTAMP WHERE id=?").run(at,safeEvent(b.endpoint),p.id);
   log(p.tenant_id,p.id,"handshake_verified","VPS observer reported a WireGuard handshake.");res.json({success:true});
  });
  app.get("/api/v1/wireguard/events",auth,ownerOnly,(req,res)=>res.json({success:true,data:db.prepare("SELECT id,peer_id,event_type,detail,created_at FROM wireguard_events WHERE tenant_id=? ORDER BY created_at DESC LIMIT 100").all(req.user.tenant_id)}));
