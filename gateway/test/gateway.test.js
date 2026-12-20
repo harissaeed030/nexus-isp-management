@@ -27,7 +27,7 @@ test("accepts only RFC1918 IPv4 ranges",()=>{
 
 test("parses only public peer handshake fields from wg dump",async()=>{
  const key="A".repeat(43)+"=",privateKey="PRIVATE_INTERFACE_KEY",psk="PRIVATE_PRESHARED_KEY";
- const dump=async(command,args)=>({stdout:["interface-public-key\\t"+privateKey+"\\t51820\\toff",key+"\\t"+psk+"\\t198.51.100.4:51820\\t10.77.0.2/32\\t1790000000\\t4096\\t8192\\t25"].join("\\n")});
+ const dump=async(command,args)=>({stdout:["interface-public-key\t"+privateKey+"\t51820\toff",key+"\t"+psk+"\t198.51.100.4:51820\t10.77.0.2/32\t1790000000\t4096\t8192\t25"].join("\n")});
  const peers=await readVpsWireGuardPeers("wg0",dump);
  assert.equal(peers.length,1);assert.equal(peers[0].publicKey,key);assert.equal(peers[0].rx,4096);
  assert.equal(JSON.stringify(peers).includes(privateKey),false);assert.equal(JSON.stringify(peers).includes(psk),false);
