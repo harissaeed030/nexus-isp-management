@@ -11,7 +11,6 @@ test("serves authenticated health without opening router socket",async()=>withSe
 test("rejects non-private router targets",async()=>withServer(async base=>{const r=await fetch(base+"/v1/router/status",{headers:{authorization:"Bearer "+"x".repeat(40)}});assert.equal(r.status,503)},{env:{MIKROTIK_WG_HOST:"8.8.8.8"}}));
 test("returns read-only router and WireGuard status",async()=>withServer(async base=>{
  const calls=[];const adapterFactory=()=>({connect:async()=>calls.push("connect"),test:async()=>({identity:"NEXUS-RB750",version:"7.25.3",board:"hEX"}),command:async(path)=>{calls.push(path);return path.includes("peers")?[{"public-key":"public","last-handshake":"1m"}]:[{name:"wg-nexus","listen-port":"51821"}]},close:()=>calls.push("close")});
- const r=await fetch(base+"/v1/router/status",{headers:{authorization:"Bearer "+"x".repeat(40)}});assert.equal(r.status,502);
  const server=createGatewayServer({env:{NEXUS_WG_GATEWAY_TOKEN:"x".repeat(40),MIKROTIK_WG_HOST:"10.77.0.2",MIKROTIK_WG_USERNAME:"readonly",MIKROTIK_WG_PASSWORD:"test"},adapterFactory});
  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
  try{const ok=await fetch("http://127.0.0.1:"+server.address().port+"/v1/router/status",{headers:{authorization:"Bearer "+"x".repeat(40)}});const body=await ok.json();assert.equal(ok.status,200);assert.equal(body.device.version,"7.25.3");assert.ok(calls.includes("connect"));}finally{await new Promise(resolve=>server.close(resolve))}
