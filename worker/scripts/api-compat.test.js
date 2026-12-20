@@ -81,7 +81,25 @@ test("TR-069 online state is based on the ten-minute last-inform window", () => 
   assert.equal(tr069Status(null), "unknown");
 });
 
-test("blocks TR-069 device mutations unless the explicit Worker write flag is enabled", () => {\n  const disabled = {};\n  for (const task of ["reboot", "setParameterValues", "addObject", "deleteObject", "factoryReset", "download"]) {\n    assert.equal(tr069WriteAllowed(disabled, task), false, `${task} must be disabled by default`);\n    assert.equal(tr069WriteAllowed({ NEXUS_TR069_WRITES_ENABLED: "false" }, task), false);\n    assert.equal(tr069WriteAllowed({ NEXUS_TR069_WRITES_ENABLED: "true" }, task), true);\n  }\n  assert.equal(tr069WriteAllowed(disabled, "refreshObject"), true, "read/refresh diagnostics remain available");\n});\n\ntest("limits CPE reboot and Wi-Fi changes to owner/admin roles", () => {\n  assert.equal(tr069SensitiveActionAllowed("owner"), true);\n  assert.equal(tr069SensitiveActionAllowed("admin"), true);\n  for (const role of ["technician", "support", "billing", "staff", null, undefined]) {\n    assert.equal(tr069SensitiveActionAllowed(role), false);\n  }\n});\n\ntest("builds GenieACS NBI task payloads with documented fields", () => {
+test("blocks TR-069 device mutations unless the explicit Worker write flag is enabled", () => {
+  const disabled = {};
+  for (const task of ["reboot", "setParameterValues", "addObject", "deleteObject", "factoryReset", "download"]) {
+    assert.equal(tr069WriteAllowed(disabled, task), false, `${task} must be disabled by default`);
+    assert.equal(tr069WriteAllowed({ NEXUS_TR069_WRITES_ENABLED: "false" }, task), false);
+    assert.equal(tr069WriteAllowed({ NEXUS_TR069_WRITES_ENABLED: "true" }, task), true);
+  }
+  assert.equal(tr069WriteAllowed(disabled, "refreshObject"), true, "read/refresh diagnostics remain available");
+});
+
+test("limits CPE reboot and Wi-Fi changes to owner/admin roles", () => {
+  assert.equal(tr069SensitiveActionAllowed("owner"), true);
+  assert.equal(tr069SensitiveActionAllowed("admin"), true);
+  for (const role of ["technician", "support", "billing", "staff", null, undefined]) {
+    assert.equal(tr069SensitiveActionAllowed(role), false);
+  }
+});
+
+test("builds GenieACS NBI task payloads with documented fields", () => {
   assert.deepEqual(buildGenieAcsTask("refreshObject", { objectName: "InternetGatewayDevice.WANDevice" }), {
     name: "refreshObject",
     objectName: "InternetGatewayDevice.WANDevice"
