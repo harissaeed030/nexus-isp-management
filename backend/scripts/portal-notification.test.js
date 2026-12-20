@@ -35,7 +35,7 @@ test("customer invoice balances include payment reversals and credit notes withi
  CREATE TABLE users(id TEXT PRIMARY KEY,tenant_id TEXT);
  CREATE TABLE customers(id TEXT PRIMARY KEY,tenant_id TEXT);
  CREATE TABLE invoices(id TEXT PRIMARY KEY,tenant_id TEXT,customer_id TEXT,amount_pkr INTEGER,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
- CREATE TABLE payments(id TEXT PRIMARY KEY,tenant_id TEXT,invoice_id TEXT,amount_pkr INTEGER);
+ CREATE TABLE payments(id TEXT PRIMARY KEY,tenant_id TEXT,invoice_id TEXT,amount_pkr INTEGER,method TEXT DEFAULT 'cash');
  `);
  db.exec(readFileSync(new URL("../migrations/008_financial_management.sql",import.meta.url),"utf8"));
  db.prepare("INSERT INTO tenants(id) VALUES('t1'),('t2')").run();
