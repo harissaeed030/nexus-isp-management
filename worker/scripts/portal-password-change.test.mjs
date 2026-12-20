@@ -30,7 +30,7 @@ function harness({ passwordMatches = true } = {}) {
     },
   };
   runInNewContext(worker.slice(start, end) + "\nglobalThis.changePortalPassword = changePortalPassword;", context);
-  return { change: context.changePortalPassword, calls };
+  return { change: context.changePortalPassword, calls, env: context.env };
 }
 
 const account = {
