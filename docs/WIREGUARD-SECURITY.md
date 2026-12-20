@@ -3,8 +3,10 @@
 - Router private key stays on the MikroTik; VPS private key stays on the VPS with root-only permissions.
 - Peer creation, preview and approval do not apply RouterOS changes.
 - Owner/admin role is required for all WireGuard management operations.
-- The VPS observer uses a dedicated bearer token; set a random secret of at least 32 characters and rotate after disclosure.
-- Require HTTPS for observer callbacks. Public firewall exposure should be limited to the WireGuard UDP port.
+- The VPS gateway binds to loopback and is reached through an outbound Cloudflare Tunnel; its bearer token is separate from the handshake observer token.
+- The VPS observer reads only `wg show <interface> dump`, discards interface private-key and peer preshared-key fields, and sends public-key/handshake metadata to the Worker over HTTPS.
+- Use separate random gateway and observer bearer tokens of at least 32 characters; rotate after disclosure.
+- Require HTTPS for observer callbacks and Cloudflare Tunnel ingress. Public firewall exposure should be limited to the WireGuard UDP port.
 - Never expose TCP 8728/8729, WinBox 8291, SSH 22 or WebFig.
 - Restrict VPN forwarding between peers and management subnets. Apply least-privilege firewall rules.
 - Do not mark peers online from configuration state. Online status requires a recent observed handshake.
