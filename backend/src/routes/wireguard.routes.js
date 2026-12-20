@@ -1,7 +1,9 @@
 import { timingSafeEqual } from "node:crypto";
 const validKey = v => typeof v === "string" && /^[A-Za-z0-9+/]{43}=$/.test(v);
-const validHost = v => typeof v === "string" && v.length <= 253 &&
-  (/^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(v) || /^(?:\d{1,3}\.){3}\d{1,3}$/.test(v));
+export const isValidWireGuardIPv4 = v => typeof v === "string" && /^(?:\d{1,3}\.){3}\d{1,3}$/.test(v) && v.split(".").every(part => Number(part) <= 255);
+export const isValidWireGuardHost = v => typeof v === "string" && v.length <= 253 && (isValidWireGuardIPv4(v) || (!/^(?:\d+\.){3}\d+$/.test(v) && /^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(v)));
+export const isValidWireGuardPool = v => typeof v === "string" && /^10\.\d{1,3}\.\d{1,3}\.0\/24$/.test(v) && v.split("/")[0].split(".").every(part => Number(part) <= 255);
+const validHost = isValidWireGuardHost;
 export function nextWireGuardAddress(rows,pool="10.77.0.0/24") {
  const m=/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/.exec(pool);
  if(!m||Number(m[5])!==24||m.slice(1,5).some(v=>Number(v)>255))throw new Error("Only a valid IPv4 /24 WireGuard pool is supported.");
@@ -31,7 +33,7 @@ export function registerWireGuardRoutes(app,{db,auth,id,audit,fail}){
  });
  app.put("/api/v1/wireguard/site",auth,ownerOnly,(req,res)=>{
   const b=req.body||{};
-  if(!validHost(b.endpointHost)||!Number.isInteger(Number(b.endpointPort))||Number(b.endpointPort)<1||Number(b.endpointPort)>65535||!validKey(b.serverPublicKey)||(b.addressPool!==undefined&&!/^10\.\d{1,2}\.\d{1,3}\.0\/24$/.test(b.addressPool)))return fail(res,400,"Provide a valid public endpoint, UDP port, WireGuard server public key and IPv4 /24 pool.");
+  if(!validHost(b.endpointHost)||!Number.isInteger(Number(b.endpointPort))||Number(b.endpointPort)<1||Number(b.endpointPort)>65535||!validKey(b.serverPublicKey)||(b.addressPool!==undefined&&!isValidWireGuardPool(b.addressPool)))return fail(res,400,"Provide a valid public endpoint, UDP port, WireGuard server public key and IPv4 /24 pool.");
   const tenant=req.user.tenant_id,old=siteFor(tenant);
   if(old)db.prepare("UPDATE wireguard_sites SET endpoint_host=?,endpoint_port=?,server_public_key=?,address_pool=?,updated_at=CURRENT_TIMESTAMP WHERE tenant_id=?").run(b.endpointHost,Number(b.endpointPort),b.serverPublicKey,b.addressPool||old.address_pool,tenant);
   else db.prepare("INSERT INTO wireguard_sites(id,tenant_id,endpoint_host,endpoint_port,server_public_key,address_pool) VALUES(?,?,?,?,?,?)").run(id(),tenant,b.endpointHost,Number(b.endpointPort),b.serverPublicKey,b.addressPool||"10.77.0.0/24");
