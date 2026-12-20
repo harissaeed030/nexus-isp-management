@@ -123,13 +123,43 @@ try {
   const tickets = await request("/api/portal/tickets", { token: portalLogin.token });
   assert.ok(tickets.data.some((item) => item.id === ticket.id), "Customer must see their own portal ticket");
 
-  await request("/api/portal/auth/logout", { method: "POST", token: portalLogin.token });
+  const changedPortalPassword = portalPassword + "-Changed";
+  await request("/api/portal/password", {
+    method: "PUT",
+    token: portalLogin.token,
+    expected: 401,
+    body: { currentPassword: "DefinitelyWrong-" + runId, newPassword: changedPortalPassword },
+  });
+  await request("/api/portal/me", { token: portalLogin.token });
+  const passwordChange = await request("/api/portal/password", {
+    method: "PUT",
+    token: portalLogin.token,
+    expected: 200,
+    body: { currentPassword: portalPassword, newPassword: changedPortalPassword },
+  });
+  assert.equal(passwordChange.success, true, "Customer password change must succeed");
   await request("/api/portal/me", { token: portalLogin.token, expected: 401 });
+
+  const newPasswordLogin = await request("/api/portal/auth/login", {
+    method: "POST",
+    expected: 200,
+    body: { identity: customerA.customer_code, password: changedPortalPassword },
+  });
+  assert.ok(newPasswordLogin.token, "New customer password must authenticate");
+  const changedMe = await request("/api/portal/me", { token: newPasswordLogin.token });
+  assert.equal(changedMe.customer?.id, customerA.id, "Password change must preserve customer identity");
+  const changedDashboard = await request("/api/portal/dashboard", { token: newPasswordLogin.token });
+  assert.ok(Array.isArray(changedDashboard.subscriptions));
+  const changedTickets = await request("/api/portal/tickets", { token: newPasswordLogin.token });
+  assert.ok(changedTickets.data.some((item) => item.id === ticket.id), "Customer must retain access to their own tickets");
+
+  await request("/api/portal/auth/logout", { method: "POST", token: newPasswordLogin.token });
+  await request("/api/portal/me", { token: newPasswordLogin.token, expected: 401 });
 
   const workspaceLogin = await request("/api/portal/auth/login", {
     method: "POST",
     expected: 200,
-    body: { identity: tenantA.slug + "/" + customerA.customer_code, password: portalPassword },
+    body: { identity: tenantA.slug + "/" + customerA.customer_code, password: changedPortalPassword },
   });
   assert.ok(workspaceLogin.token, "Workspace/account-number portal login must return a token");
   const workspaceMe = await request("/api/portal/me", { token: workspaceLogin.token });
