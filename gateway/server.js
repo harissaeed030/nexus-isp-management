@@ -61,7 +61,7 @@ async function collectRouterStatus(env,adapterFactory,wgDump){
 }
 export function startHandshakeObserver({env=process.env,adapterFactory=createMikroTikAdapter,wgDump=readVpsWireGuardPeers,intervalMs=60000,fetchImpl=fetch}={}){
  let busy=false;
- const poll=async()=>{if(busy)return;busy=true;try{const status=await collectRouterStatus(env,adapterFactory,wgDump);await publishHandshakeObservations(status.wireguard.peers,env,fetchImpl)}catch{}finally{busy=false}};
+ const poll=async()=>{if(busy)return;busy=true;try{const peers=await wgDump(env.WG_INTERFACE||"wg0");await publishHandshakeObservations(peers,env,fetchImpl)}catch{}finally{busy=false}};
  const timer=setInterval(poll,intervalMs);timer.unref?.();void poll();
  return ()=>clearInterval(timer);
 }
