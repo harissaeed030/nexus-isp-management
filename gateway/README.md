@@ -33,11 +33,12 @@ NEXUS_WG_AGENT_URL=https://nexus-saas-api.harissaeed030.workers.dev/api/wireguar
 NEXUS_WG_AGENT_TOKEN=<separate-random-observer-token>
 ```
 
-4. Run `cd gateway && node server.js` under a dedicated unprivileged system user and a process supervisor. Restrict file permissions on the environment file.
-5. Configure Cloudflare Tunnel ingress for a dedicated hostname to `http://127.0.0.1:8787`; retain a final 404 rule. Do not add a public VPS firewall rule for 8787 or RouterOS ports.
-6. Test `GET https://<gateway-host>/health` with the bearer token, then `GET /v1/router/status`. A successful response verifies a live read-only RouterOS API connection through the private tunnel; it does not by itself verify the WireGuard handshake.
-7. The VPS gateway polls `wg show wg0 dump` every 60 seconds, strips the interface private key and peer preshared keys from memory/output, and posts only public-key/handshake metadata to the Worker observer endpoint. The observer endpoint token must match `NEXUS_WG_AGENT_TOKEN`; it is separate from the gateway request token.
-8. Configure Worker secrets/vars separately in production and staging:
+4. On the MikroTik, first inspect `/ip service print detail`, certificates, users and firewall input rules. After explicit approval, provision a dedicated RouterOS group with only read/API permissions and a dedicated account restricted to the VPS WireGuard address. Use API-SSL on TCP 8729 with a certificate whose SAN matches the private VPN IP. Do not enable plaintext API 8728 or replace existing service settings. If any required object/name already exists, stop and review rather than overwrite it.
+5. Run `cd gateway && node server.js` under a dedicated unprivileged system user and a process supervisor. Restrict file permissions on the environment file.
+6. Configure Cloudflare Tunnel ingress for a dedicated hostname to `http://127.0.0.1:8787`; retain a final 404 rule. Do not add a public VPS firewall rule for 8787 or RouterOS ports.
+7. Test `GET https://<gateway-host>/health` with the bearer token, then `GET /v1/router/status`. A successful response verifies a live read-only RouterOS API connection through the private tunnel; it does not by itself verify the WireGuard handshake.
+8. The VPS gateway polls `wg show wg0 dump` every 60 seconds, strips the interface private key and peer preshared keys from memory/output, and posts only public-key/handshake metadata to the Worker observer endpoint. The observer endpoint token must match `NEXUS_WG_AGENT_TOKEN`; it is separate from the gateway request token.
+9. Configure Worker secrets/vars separately in production and staging:
    - `NEXUS_WG_GATEWAY_URL`: HTTPS Cloudflare Tunnel hostname.
    - `NEXUS_WG_GATEWAY_TOKEN`: same random gateway token.
    - `NEXUS_WG_GATEWAY_ROUTER_ID`: exact D1 `network_devices.id` for the router assigned to this gateway.
