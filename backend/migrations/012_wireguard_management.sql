@@ -23,3 +23,6 @@ CREATE TABLE IF NOT EXISTS wireguard_events (
 );
 CREATE INDEX IF NOT EXISTS idx_wg_peers_tenant ON wireguard_peers(tenant_id,status);
 CREATE INDEX IF NOT EXISTS idx_wg_events_tenant ON wireguard_events(tenant_id,created_at);
+
+-- The observer identifies a peer by public key alone; enforce unambiguous global identity.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_wg_peer_public_key_global ON wireguard_peers(public_key);
