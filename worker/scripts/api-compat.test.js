@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeApiMethod, normalizeApiPath, validateAcsUrl, redactTr069Tree, encryptAcsSecret, decryptAcsSecret, tr069Status, buildGenieAcsTask, encryptRouterSecret, decryptRouterSecret, hashPw, verifyPw, corsHeaders } from "../src/production-worker.js";
+import { normalizeApiMethod, normalizeApiPath, validateAcsUrl, redactTr069Tree, encryptAcsSecret, decryptAcsSecret, tr069Status, buildGenieAcsTask, tr069WriteAllowed, encryptRouterSecret, decryptRouterSecret, hashPw, verifyPw, corsHeaders } from "../src/production-worker.js";
 
 test("normalizes versioned API paths to D1 routes", () => {
   assert.equal(normalizeApiPath("/api/v1/auth/login"), "/api/auth/login");
@@ -81,7 +81,7 @@ test("TR-069 online state is based on the ten-minute last-inform window", () => 
   assert.equal(tr069Status(null), "unknown");
 });
 
-test("builds GenieACS NBI task payloads with documented fields", () => {
+test("blocks TR-069 device mutations unless the explicit Worker write flag is enabled", () => {\n  const disabled = {};\n  for (const task of ["reboot", "setParameterValues", "addObject", "deleteObject", "factoryReset", "download"]) {\n    assert.equal(tr069WriteAllowed(disabled, task), false, `${task} must be disabled by default`);\n    assert.equal(tr069WriteAllowed({ NEXUS_TR069_WRITES_ENABLED: "false" }, task), false);\n    assert.equal(tr069WriteAllowed({ NEXUS_TR069_WRITES_ENABLED: "true" }, task), true);\n  }\n  assert.equal(tr069WriteAllowed(disabled, "refreshObject"), true, "read/refresh diagnostics remain available");\n});\n\ntest("builds GenieACS NBI task payloads with documented fields", () => {
   assert.deepEqual(buildGenieAcsTask("refreshObject", { objectName: "InternetGatewayDevice.WANDevice" }), {
     name: "refreshObject",
     objectName: "InternetGatewayDevice.WANDevice"
