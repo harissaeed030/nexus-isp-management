@@ -31,7 +31,7 @@ permissions:
 jobs:
   build-apk:
     name: Build NEXUS Android debug APK
-    runs-on: ubuntu-latest
+    runs-on: instabox-medium
     timeout-minutes: 35
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
