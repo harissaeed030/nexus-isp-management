@@ -2,8 +2,8 @@ import http from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-const execFileAsync=promisify(execFile);
 import { createMikroTikAdapter } from "../backend/src/services/mikrotik-api.js";
+const execFileAsync=promisify(execFile);
 
 const json=(res,status,body)=>{const data=JSON.stringify(body);res.writeHead(status,{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","content-length":Buffer.byteLength(data)});res.end(data)};
 export function isPrivateWireGuardIPv4(value){
