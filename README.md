@@ -84,6 +84,10 @@ Stop the local server before restore. Restore validates the backup and keeps a s
 
 Use `worker/schema.sql` only to initialize a new, empty D1 database. For existing databases, apply reviewed incremental migrations only. Before production changes, export/backup D1, verify staging, check the exact Worker/D1 binding and prepare a rollback.
 
+## GenieACS Multitab integration
+
+See [GenieACS Multitab integration guide](docs/GENIEACS-MULTITAB-INTEGRATION.md) for the separate ACS service topology, upstream package installation controls, license boundaries, NBI security, tenant mapping and lab acceptance gates. The existing NEXUS TR-069 adapter remains server-side and write-disabled by default.
+
 ## Pakistan ISP completion
 
 See [Pakistan ISP completion plan](docs/PAKISTAN-ISP-COMPLETION-PLAN.md) for the HSGQ-G04R, MikroTik, PKR billing/payment and GenieACS/TR-069 implementation sequence and release gates. Local backend device writes default to disabled: `NEXUS_ROUTER_WRITES_ENABLED=false` and `NEXUS_TR069_WRITES_ENABLED=false`. Set either to `true` only after the corresponding isolated lab acceptance. Live RouterOS access additionally requires `NEXUS_ROUTER_ADAPTER=live`.

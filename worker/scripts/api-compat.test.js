@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeApiMethod, normalizeApiPath, validateAcsUrl, redactTr069Tree, encryptAcsSecret, decryptAcsSecret, tr069Status, buildGenieAcsTask, encryptRouterSecret, decryptRouterSecret, hashPw, verifyPw, corsHeaders } from "../src/production-worker.js";
+import { normalizeApiMethod, normalizeApiPath, validateAcsUrl, redactTr069Tree, encryptAcsSecret, decryptAcsSecret, tr069Status, buildGenieAcsTask, tr069WriteAllowed, tr069SensitiveActionAllowed, encryptRouterSecret, decryptRouterSecret, hashPw, verifyPw, corsHeaders } from "../src/production-worker.js";
 
 test("normalizes versioned API paths to D1 routes", () => {
   assert.equal(normalizeApiPath("/api/v1/auth/login"), "/api/auth/login");
@@ -79,6 +79,24 @@ test("TR-069 online state is based on the ten-minute last-inform window", () => 
   assert.equal(tr069Status(new Date().toISOString()), "online");
   assert.equal(tr069Status(new Date(Date.now() - 11 * 60 * 1000).toISOString()), "offline");
   assert.equal(tr069Status(null), "unknown");
+});
+
+test("blocks TR-069 device mutations unless the explicit Worker write flag is enabled", () => {
+  const disabled = {};
+  for (const task of ["reboot", "setParameterValues", "addObject", "deleteObject", "factoryReset", "download"]) {
+    assert.equal(tr069WriteAllowed(disabled, task), false, `${task} must be disabled by default`);
+    assert.equal(tr069WriteAllowed({ NEXUS_TR069_WRITES_ENABLED: "false" }, task), false);
+    assert.equal(tr069WriteAllowed({ NEXUS_TR069_WRITES_ENABLED: "true" }, task), true);
+  }
+  assert.equal(tr069WriteAllowed(disabled, "refreshObject"), true, "read/refresh diagnostics remain available");
+});
+
+test("limits CPE reboot and Wi-Fi changes to owner/admin roles", () => {
+  assert.equal(tr069SensitiveActionAllowed("owner"), true);
+  assert.equal(tr069SensitiveActionAllowed("admin"), true);
+  for (const role of ["technician", "support", "billing", "staff", null, undefined]) {
+    assert.equal(tr069SensitiveActionAllowed(role), false);
+  }
 });
 
 test("builds GenieACS NBI task payloads with documented fields", () => {

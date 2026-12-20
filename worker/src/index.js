@@ -387,6 +387,7 @@ if(path.match(/^\/api\/network\/devices\/[^/]+$/)&&m==='GET')return await getNet
 if(path.match(/^\/api\/network\/devices\/[^/]+$/)&&m==='PUT')return await updateNetworkDevice(request,env,path,orgId,userId,ip);
 if(path.match(/^\/api\/network\/devices\/[^/]+$/)&&m==='DELETE')return await delNetworkDevice(env,path,orgId,userId,ip);
 if(path==='/api/network/status'&&m==='GET')return await networkStatus(env,orgId);
+if(/^\/api\/tr069\/devices\/[^/]+\/(reboot|wifi)$/.test(path)&&!tr069SensitiveActionAllowed(role))return json({error:'Only the workspace owner or admin may request CPE reboot or Wi-Fi changes.'},403);
 if(path==='/api/acs/connections'&&m==='GET')return await listAcsConnections(env,orgId);
 if(path==='/api/acs/connections'&&m==='POST')return await createAcsConnection(request,env,orgId,userId,ip);
 if(path.match(/^\/api\/acs\/connections\/[^/]+\/test$/)&&m==='POST')return await testAcsConnection(env,path,orgId,userId,ip);
@@ -1173,7 +1174,13 @@ async function getTr069Parameters(env,path,oid,uid,ip){
  await auditTr069(env,oid,uid,row.id,row.acs_connection_id,'read_parameters',null,null,null,'success',null,ip);return json({data:params});
 }
 export function buildGenieAcsTask(taskName,taskOptions={}){return{name:taskName,...taskOptions}}
+export function tr069SensitiveActionAllowed(role){return role==='owner'||role==='admin'}
+export function tr069WriteAllowed(env,taskName){
+ const mutatingTasks=new Set(['reboot','setParameterValues','addObject','deleteObject','factoryReset','download']);
+ return !mutatingTasks.has(taskName)||env?.NEXUS_TR069_WRITES_ENABLED==='true';
+}
 async function queueTr069Task(env,path,oid,uid,ip,taskName,taskOptions={}){
+ if(!tr069WriteAllowed(env,taskName))return json({error:'TR-069 write actions are disabled. Enable NEXUS_TR069_WRITES_ENABLED only after owner-approved lab testing.'},423);
  const row=await acsDeviceByLocalId(env,path,oid);if(!row)return json({error:'TR-069 device not found or ACS connection disabled'},404);
  const body=buildGenieAcsTask(taskName,taskOptions);
  const url='devices/'+encodeURIComponent(row.device_id)+'/tasks';await acsRequest(row,env,url,'connection_request',body);
@@ -1183,7 +1190,7 @@ async function queueTr069Diagnostics(env,path,oid,uid,ip){
  const row=await acsDeviceByLocalId(env,path,oid);if(!row)return json({error:'TR-069 device not found or ACS connection disabled'},404);
  const root='InternetGatewayDevice';return await queueTr069Task(env,path,oid,uid,ip,'refreshObject',{objectName:root+'.WANDevice'});
 }
-async function queueTr069Reboot(env,path,oid,uid,ip){const row=await acsDeviceByLocalId(env,path,oid);if(!row)return json({error:'TR-069 device not found or ACS connection disabled'},404);await queueTr069Task(env,path,oid,uid,ip,'reboot');return json({success:true,data:{queued:true,deviceId:row.device_id}})}
+async function queueTr069Reboot(env,path,oid,uid,ip){const row=await acsDeviceByLocalId(env,path,oid);if(!row)return json({error:'TR-069 device not found or ACS connection disabled'},404);const result=await queueTr069Task(env,path,oid,uid,ip,'reboot');if(!result.ok)return result;return json({success:true,data:{queued:true,deviceId:row.device_id}})}
 async function queueTr069Wifi(request,env,path,oid,uid,ip){
  const b=await parseBody(request);if(!b)return json({error:'Invalid body'},400);
  const validParam=v=>typeof v==='string'&&v.length<=240&&/^(InternetGatewayDevice|Device)\.(?:[A-Za-z0-9_\-]+\.){1,18}[A-Za-z0-9_\-]+$/.test(v);
