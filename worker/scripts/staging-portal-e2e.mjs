@@ -169,7 +169,7 @@ try {
   const legacyEmailLogin = await request("/api/v1/customer-portal/login", {
     method: "POST",
     expected: 200,
-    body: { identity: customerA.email, password: portalPassword },
+    body: { identity: customerA.email, password: changedPortalPassword },
   });
   assert.ok(legacyEmailLogin.token, "Legacy customer-portal URL with email identity must remain compatible");
   const emailMe = await request("/api/portal/me", { token: legacyEmailLogin.token });
