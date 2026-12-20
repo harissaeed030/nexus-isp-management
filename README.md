@@ -43,6 +43,10 @@ The Cloudflare Worker source includes:
 
 The frontend is deployed separately through Cloudflare Pages. The Worker root response is an API landing page; it is not the customer/admin frontend.
 
+## WireGuard private router gateway
+
+The optional VPS-side read-only gateway and handshake observer are documented in [gateway/README.md](gateway/README.md). It uses the MikroTik's private WireGuard IP and Cloudflare Tunnel; it does not expose RouterOS management ports or require an always-on ISP-side Linux connector. It is not active until the VPS, tunnel, Worker secrets and RB750Gr3 read-only API account are provisioned and verified.
+
 ## Local SQLite application
 
 The `backend/` directory is a separate local Node.js + SQLite application intended for offline development/testing (including Android Termux). It is not the Cloudflare production D1 database.
