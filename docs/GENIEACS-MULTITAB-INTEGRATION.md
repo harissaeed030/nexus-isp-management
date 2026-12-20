@@ -23,6 +23,20 @@ The local Node.js/SQLite backend already has:
 
 TR-069 mutating operations remain disabled unless `NEXUS_TR069_WRITES_ENABLED=true`. Do not enable this flag before lab acceptance. The local backend is a separate SQLite development/test application; it is not the Cloudflare production Worker or production D1 database.
 
+## Current hosted Worker implementation
+
+The Cloudflare D1 production Worker already contains the ACS/TR-069 API handlers and the `index.html` frontend already has a TR-069 / ACS page. The hosted routes include:
+- `GET/POST /api/acs/connections`
+- `POST /api/acs/connections/:id/test` and `/sync`
+- `GET /api/tr069/devices`, `/api/tr069/devices/:id/parameters`, and `/api/tr069/audit-logs`
+- `POST /api/tr069/devices/:id/diagnostics`, `/reboot`, and `/wifi`
+
+Connection secrets are encrypted in D1 using the Worker secret-derived AES-GCM key. Device list output derives online/offline state from the last Inform timestamp; parameter trees redact password, token, secret, PSK and related values.
+
+**Safety correction in this integration branch:** both staging and production Workers now use `NEXUS_TR069_WRITES_ENABLED` as an explicit server-side gate for mutating GenieACS tasks (`reboot`, `setParameterValues`, `addObject`, `deleteObject`, `factoryReset`, and `download`). The flag must be exactly `true`; missing, false or any other value blocks these tasks with HTTP 423. Read/refresh diagnostics remain available. Reboot now propagates the blocked response rather than returning a false success. Keep the flag unset or set to `false` until a lab test and owner approval are complete.
+
+The browser UI is an existing ACS management page, not yet a pixel-identical embedded GenieACS Multitab UI. GenieACS-Multitab is installed on the separate GenieACS UI service; NEXUS uses NBI for inventory and approved operations. A richer NEXUS device detail tab experience remains a frontend enhancement.
+
 ## Target topology
 
 ```
@@ -87,7 +101,7 @@ Do not execute the upstream installer from a NEXUS build, Cloudflare Worker, bro
 Set secrets only in the relevant server secret store. Example variable names for the local backend:
 
 - `ACS_CREDENTIAL_KEY`: random 32-byte hex key used for AES-256-GCM encryption of stored ACS credentials.
-- `NEXUS_TR069_WRITES_ENABLED=false`: keep mutating operations disabled.
+- `NEXUS_TR069_WRITES_ENABLED=false`: keep mutating operations disabled in both hosted Worker and local backend.
 - ACS NBI URL and dedicated account credentials: configure through the authenticated NEXUS ACS connection screen/API, never commit them.
 
 The ACS server address, domain, TLS certificate, test ONT model/firmware and deployment host have not yet been provided. Therefore no live connection, installation, device control or deployment is claimed by this integration baseline.
