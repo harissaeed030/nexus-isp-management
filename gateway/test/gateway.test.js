@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createGatewayServer } from "../server.js";
+import { createGatewayServer, isPrivateWireGuardIPv4 } from "../server.js";
 async function withServer(fn,options={}){
  const server=createGatewayServer({env:{NEXUS_WG_GATEWAY_TOKEN:"x".repeat(40),MIKROTIK_WG_HOST:"10.77.0.2",MIKROTIK_WG_USERNAME:"readonly",MIKROTIK_WG_PASSWORD:"test",...options.env},adapterFactory:options.adapterFactory});
  await new Promise(r=>server.listen(0,"127.0.0.1",r));
@@ -15,3 +15,12 @@ test("returns read-only router and WireGuard status",async()=>withServer(async b
  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
  try{const ok=await fetch("http://127.0.0.1:"+server.address().port+"/v1/router/status",{headers:{authorization:"Bearer "+"x".repeat(40)}});const body=await ok.json();assert.equal(ok.status,200);assert.equal(body.device.version,"7.25.3");assert.ok(calls.includes("connect"));}finally{await new Promise(resolve=>server.close(resolve))}
 }));
+
+test("accepts only RFC1918 IPv4 ranges",()=>{
+ assert.equal(isPrivateWireGuardIPv4("10.77.0.2"),true);
+ assert.equal(isPrivateWireGuardIPv4("172.31.1.2"),true);
+ assert.equal(isPrivateWireGuardIPv4("192.168.1.1"),true);
+ assert.equal(isPrivateWireGuardIPv4("172.15.1.1"),false);
+ assert.equal(isPrivateWireGuardIPv4("8.8.8.8"),false);
+ assert.equal(isPrivateWireGuardIPv4("10.999.0.1"),false);
+});
