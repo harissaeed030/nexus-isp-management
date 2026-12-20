@@ -22,7 +22,7 @@ MikroTik RB750Gr3, RouterOS 7.25.3.
 The UI approval records consent only; it does not silently provision RouterOS. The current integration deliberately leaves existing router configuration untouched.
 
 ## VPS observer
-A VPS-side observer can POST `/api/v1/wireguard/agent/handshake` with bearer token `NEXUS_WG_AGENT_TOKEN` (random, at least 32 characters) and JSON fields `publicKey`, `handshakeAt` (ISO-8601), and optional `endpoint`. Read handshake metadata locally from `wg show <interface> dump`; never send private keys. Use HTTPS outbound to NEXUS. The backend considers a peer online only when the observer reports a handshake less than three minutes old.
+For Cloudflare production, add the Worker secret with `npx wrangler secret put NEXUS_WG_AGENT_TOKEN` in the Worker environment (use separate production/staging values). A VPS-side observer can POST `/api/v1/wireguard/agent/handshake` with bearer token `NEXUS_WG_AGENT_TOKEN` (random, at least 32 characters) and JSON fields `publicKey`, `handshakeAt` (ISO-8601), and optional `endpoint`. Read handshake metadata locally from `wg show <interface> dump`; never send private keys. Use HTTPS outbound to NEXUS. The backend considers a peer online only when the observer reports a handshake less than three minutes old.
 
 ## Security and limitations
 - NEXUS stores public keys only. Router and VPS private keys remain on their respective endpoints.
