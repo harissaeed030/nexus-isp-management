@@ -389,8 +389,8 @@ if(path==='/api/auth/login'&&m==='POST')return await authLogin(request,env,ip);
 if(path==='/api/portal/auth/login'&&m==='POST')return await portalLogin(request,env,ip);
 const auth=await getAuth(request,env);if(!auth)return json({error:'Authentication required'},401);
 if(auth.principalType==='customer')return await handlePortalApi(request,env,url,path,m,auth,ip);
-const{orgId,userId}=auth;
-if(path.startsWith('/api/wireguard'))return await wireguardApi(request,env,path,m,orgId,userId,ip);const currentUser=await env.DB.prepare('SELECT role,status,token_version FROM users WHERE id=? AND organization_id=?').bind(userId,orgId).first();if(!currentUser||currentUser.status==='disabled')return json({error:'Account is inactive or no longer exists'},401);if(Number(auth.tokenVersion||0)!==Number(currentUser.token_version||0))return json({error:'Session expired. Please sign in again.'},401);const role=currentUser.role;
+const{orgId,userId}=auth;const currentUser=await env.DB.prepare('SELECT role,status,token_version FROM users WHERE id=? AND organization_id=?').bind(userId,orgId).first();if(!currentUser||currentUser.status==='disabled')return json({error:'Account is inactive or no longer exists'},401);if(Number(auth.tokenVersion||0)!==Number(currentUser.token_version||0))return json({error:'Session expired. Please sign in again.'},401);const role=currentUser.role;
+if(path.startsWith('/api/wireguard'))return await wireguardApi(request,env,path,m,orgId,userId,ip);
 if(path==='/api/ai/chat'&&m==='POST'){if(!['owner','admin'].includes(role))return json({error:'Only owner or admin can use the AI assistant'},403);return await nexusOpenAIChat(request,env,orgId,userId,ip)}
 if(path==='/api/e2e/tenant'&&m==='DELETE'){
  if(url.hostname!=='nexus-saas-api-staging.harissaeed030.workers.dev')return json({error:'Not Found'},404);
