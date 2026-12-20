@@ -20,7 +20,7 @@ function authorized(req,token){
  return a.length===b.length&&timingSafeEqual(a,b);
 }
 
-export async function readVpsWireGuardPeers(iface="wg0",exec=execFileAsync){
+export async function readVpsWireGuardPeers(iface="wg0",exec=(command,args,options)=>execFileAsync("sudo",["-n","/usr/bin/wg",...args],options)){
  if(!/^[A-Za-z0-9_.-]{1,15}$/.test(iface))throw new Error("Invalid WireGuard interface name");
  const {stdout}=await exec("wg",["show",iface,"dump"],{timeout:3000,maxBuffer:65536});
  const lines=String(stdout).trim().split(/\r?\n/);
