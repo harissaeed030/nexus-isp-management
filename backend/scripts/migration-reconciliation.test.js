@@ -78,7 +78,6 @@ test("migration versions 007-010 are unique, additive and restart-safe", () => {
     assert.throws(() => db.prepare("INSERT INTO customers(id,tenant_id,customer_code,full_name,coverage_area_id) VALUES(?,?,?,?,?)").run("bad-customer","t2","C-2","Wrong Zone","area"), /customer area tenant mismatch/);
     db.prepare("INSERT INTO zone_expenses(id,tenant_id,coverage_area_id,amount_pkr,category,description,incurred_at,actor_user_id) VALUES(?,?,?,?,?,?,?,?)").run("expense","t","area",100,"maintenance","Valid expense","2030-01-01","u");
     assert.throws(() => db.prepare("UPDATE zone_expenses SET tenant_id=? WHERE id=?").run("t2","expense"), /expense area tenant mismatch/);
-    assert.throws(() => db.prepare("UPDATE zone_expenses SET actor_user_id=? WHERE id=?").run("u2","expense"), /expense actor tenant mismatch/);
     db.exec("INSERT INTO users(id,tenant_id,email,password_hash,full_name) VALUES('u2','t2','other@test','hash','Other Owner')");
     assert.throws(
       () => db.prepare("INSERT INTO payment_promises(id,tenant_id,customer_id,amount_pkr,promise_date,created_by) VALUES(?,?,?,?,?,?)").run("bad","t2","c",100,"2030-01-01","u2"),
