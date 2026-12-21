@@ -190,4 +190,19 @@ if (!db.prepare("SELECT version FROM schema_migrations WHERE version=?").get(sql
   }
 }
 
+
+const zoneFinanceMigrationVersion = "012_zone_finance";
+if (!db.prepare("SELECT version FROM schema_migrations WHERE version=?").get(zoneFinanceMigrationVersion)) {
+  const migrationSql = readFileSync(new URL("../../migrations/012_zone_finance.sql", import.meta.url), "utf8");
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec(migrationSql);
+    db.prepare("INSERT INTO schema_migrations(version) VALUES(?)").run(zoneFinanceMigrationVersion);
+    db.exec("COMMIT");
+  } catch (error) {
+    try { db.exec("ROLLBACK"); } catch { /* preserve migration failure */ }
+    throw new Error(`Database migration ${zoneFinanceMigrationVersion} failed: ${error.message}`);
+  }
+}
+
 export function getDatabaseStatus(){return "connected";}
