@@ -32,4 +32,33 @@ export function registerBusinessRoutes(app,{db,auth,id,audit,fail}){
  app.post("/api/v1/operations/inventory",auth,(q,r)=>{const b=q.body||{},name=text(b.name),category=b.category||"other",qty=Number(b.quantity??0),reorder=Number(b.reorderLevel??0);if(!name||!allowed(category,["onu","media_box","router","fiber","splitter","other"])||!Number.isSafeInteger(qty)||qty<0||!Number.isSafeInteger(reorder)||reorder<0)return fail(r,400,"Valid item name, category and non-negative quantities are required.");const i=id();try{withTransaction(db,()=>{insert("INSERT INTO inventory_items(id,tenant_id,sku,name,category,unit,quantity,reorder_level,location,serial_number) VALUES(?,?,?,?,?,?,?,?,?,?)",i,tenant(q),text(b.sku)||null,name,category,text(b.unit)||"pcs",0,reorder,text(b.location)||null,text(b.serialNumber)||null);if(qty) {insert("INSERT INTO inventory_movements(id,tenant_id,item_id,quantity,movement_type,notes,actor_user_id) VALUES(?,?,?,?,'stock_in',?,?)",id(),tenant(q),i,qty,"Opening stock",q.user.id);db.prepare("UPDATE inventory_items SET quantity=? WHERE id=? AND tenant_id=?").run(qty,i,tenant(q));}})}catch(e){if(String(e.message).includes("UNIQUE"))return fail(r,409,"Inventory SKU already exists.");throw e}audit(q.user,"create","inventory_item",i);r.status(201).json({success:true,data:db.prepare("SELECT * FROM inventory_items WHERE id=? AND tenant_id=?").get(i,tenant(q))})});
  app.post("/api/v1/operations/inventory/:id/movements",auth,(q,r)=>{const x=db.prepare("SELECT * FROM inventory_items WHERE id=? AND tenant_id=?").get(q.params.id,tenant(q));if(!x)return fail(r,404,"Inventory item not found.");const b=q.body||{},qty=Number(b.quantity),type=b.movementType;if(!Number.isSafeInteger(qty)||qty<=0||!allowed(type,["stock_in","stock_out","adjustment","assigned"]))return fail(r,400,"Positive quantity and valid movement type are required.");const delta=type==="stock_in"?qty:type==="adjustment"?Number(b.delta): -qty;if(!Number.isSafeInteger(delta)||delta===0||x.quantity+delta<0)return fail(r,400,"Movement must change stock and cannot make the quantity negative; provide a valid adjustment delta.");withTransaction(db,()=>{insert("INSERT INTO inventory_movements(id,tenant_id,item_id,quantity,movement_type,reference,notes,actor_user_id) VALUES(?,?,?,?,?,?,?,?)",id(),tenant(q),x.id,delta,type,text(b.reference)||null,text(b.notes)||null,q.user.id);db.prepare("UPDATE inventory_items SET quantity=?,status=? WHERE id=? AND tenant_id=?").run(x.quantity+delta,x.quantity+delta<=x.reorder_level?"low_stock":"available",x.id,tenant(q));audit(q.user,"stock_movement","inventory_item",x.id)});r.json({success:true,data:db.prepare("SELECT * FROM inventory_items WHERE id=? AND tenant_id=?").get(x.id,tenant(q))})});
  app.get("/api/v1/operations/customer-ledger/:customerId",auth,(q,r)=>{if(!db.prepare("SELECT id FROM customers WHERE id=? AND tenant_id=?").get(q.params.customerId,tenant(q)))return fail(r,404,"Customer not found.");r.json({success:true,data:rows("SELECT * FROM customer_ledger_entries WHERE tenant_id=? AND customer_id=? ORDER BY created_at DESC",tenant(q),q.params.customerId)})});
+ // Zone-level operational and financial reporting. Customer-to-zone assignment is explicit;
+ // unassigned customers remain visible in the unassigned bucket and are never guessed.
+ app.get("/api/v1/operations/zone-summary",auth,(q,r)=>{
+  const t=tenant(q);
+  const zones=rows(`SELECT a.id,a.name,a.code,
+    (SELECT COUNT(*) FROM customers c WHERE c.tenant_id=a.tenant_id AND c.coverage_area_id=a.id) customer_count,
+    (SELECT COALESCE(SUM(cc.amount_pkr),0) FROM cash_collections cc JOIN customers c ON c.id=cc.customer_id AND c.tenant_id=cc.tenant_id WHERE cc.tenant_id=a.tenant_id AND c.coverage_area_id=a.id) collections_pkr,
+    (SELECT COALESCE(SUM(e.amount_pkr),0) FROM zone_expenses e WHERE e.tenant_id=a.tenant_id AND e.coverage_area_id=a.id) expenses_pkr
+    FROM coverage_areas a WHERE a.tenant_id=? ORDER BY a.name`,t);
+  const unassigned=db.prepare(`SELECT COUNT(*) customer_count,
+    COALESCE((SELECT SUM(cc.amount_pkr) FROM cash_collections cc JOIN customers c ON c.id=cc.customer_id AND c.tenant_id=cc.tenant_id WHERE cc.tenant_id=? AND c.coverage_area_id IS NULL),0) collections_pkr,
+    0 expenses_pkr FROM customers WHERE tenant_id=? AND coverage_area_id IS NULL`).get(t,t);
+  r.json({success:true,data:{zones:zones.map(x=>({...x,customerCount:Number(x.customer_count),collectionsPkr:Number(x.collections_pkr),expensesPkr:Number(x.expenses_pkr),netCollectionsPkr:Number(x.collections_pkr)-Number(x.expenses_pkr)})),unassigned:{customerCount:Number(unassigned.customer_count),collectionsPkr:Number(unassigned.collections_pkr)},totals:{customerCount:zones.reduce((n,x)=>n+Number(x.customer_count),Number(unassigned.customer_count)),collectionsPkr:zones.reduce((n,x)=>n+Number(x.collections_pkr),Number(unassigned.collections_pkr)),expensesPkr:zones.reduce((n,x)=>n+Number(x.expenses_pkr),0)}}});
+ });
+ app.get("/api/v1/operations/expenses",auth,(q,r)=>{
+  const data=rows("SELECT e.*,a.name coverage_area_name,u.full_name actor_name FROM zone_expenses e LEFT JOIN coverage_areas a ON a.id=e.coverage_area_id AND a.tenant_id=e.tenant_id LEFT JOIN users u ON u.id=e.actor_user_id AND u.tenant_id=e.tenant_id WHERE e.tenant_id=? ORDER BY e.incurred_at DESC,e.created_at DESC",tenant(q));
+  r.json({success:true,data});
+ });
+ app.post("/api/v1/operations/expenses",auth,(q,r)=>{
+  const b=q.body||{},amount=Number(b.amountPkr),category=text(b.category),description=text(b.description),date=text(b.incurredAt)||new Date().toISOString().slice(0,10);
+  if(!Number.isSafeInteger(amount)||amount<=0||amount>100000000000||!category||category.length>80||!description||description.length>500||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date)||Number.isNaN(Date.parse(date+"T00:00:00Z"))||new Date(date+"T00:00:00Z").toISOString().slice(0,10)!==date)
+   return fail(r,400,"A positive whole-rupee amount, category, description and valid incurred date (YYYY-MM-DD) are required.");
+  if(b.coverageAreaId&&!db.prepare("SELECT id FROM coverage_areas WHERE id=? AND tenant_id=? AND status='active'").get(b.coverageAreaId,tenant(q)))return fail(r,404,"Active coverage area not found in this workspace.");
+  const i=id();
+  insert("INSERT INTO zone_expenses(id,tenant_id,coverage_area_id,amount_pkr,category,description,reference,incurred_at,actor_user_id) VALUES(?,?,?,?,?,?,?,?,?)",i,tenant(q),b.coverageAreaId||null,amount,category,description,text(b.reference)||null,date,q.user.id);
+  audit(q.user,"create","zone_expense",i);
+  r.status(201).json({success:true,data:db.prepare("SELECT * FROM zone_expenses WHERE id=? AND tenant_id=?").get(i,tenant(q))});
+ });
+
 }
