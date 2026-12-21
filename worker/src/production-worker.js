@@ -902,14 +902,35 @@ async function createComp(r,env,oid,uid,ip){
  const customerId=b.customer_id??b.customerId,assignedTo=b.assigned_to??b.assignedTo;
  const ms=vReq(b,['subject']);if(ms.length)return json({error:'Missing fields',fields:ms},400);
  if(customerId&&!await env.DB.prepare('SELECT id FROM customers WHERE id=? AND organization_id=?').bind(customerId,oid).first())return json({error:'Customer not found'},404);
- if(assignedTo&&!await env.DB.prepare('SELECT id FROM users WHERE id=? AND organization_id=?').bind(assignedTo,oid).first())return json({error:'Assigned staff not found'},404);
+ if(assignedTo&&!await env.DB.prepare("SELECT id FROM users WHERE id=? AND organization_id=? AND status='active'").bind(assignedTo,oid).first())return json({error:'Active assigned staff not found in this workspace'},404);
  const id=uuid(),priority=b.priority||'normal';if(!['low','normal','medium','high','urgent'].includes(priority))return json({error:'Invalid ticket priority'},400);
- await env.DB.prepare('INSERT INTO support_tickets(id,organization_id,customer_id,subject,description,priority,status,assigned_to)VALUES(?,?,?,?,?,?,?,?)').bind(id,oid,customerId||null,s(b.subject),b.description||null,priority,'open',assignedTo||null).run();
+ await env.DB.prepare("INSERT INTO support_tickets(id,organization_id,customer_id,subject,description,priority,status,assigned_to,assigned_at)VALUES(?,?,?,?,?,?,?, ?,CASE WHEN ? IS NULL THEN NULL ELSE datetime('now') END)").bind(id,oid,customerId||null,s(b.subject),typeof b.description==='string'?s(b.description).slice(0,5000):null,priority,'open',assignedTo||null,assignedTo||null).run();
  await audit(env,oid,uid,'create_ticket','Ticket:'+b.subject,ip);
  await notifyAdmins(env,oid,'New support ticket',String(b.subject).slice(0,180),'support');
  return json({success:true,data:await env.DB.prepare('SELECT * FROM support_tickets WHERE id=? AND organization_id=?').bind(id,oid).first()},201)
 }
-async function updateComp(r,env,path,oid,uid,ip){const id=path.split('/')[3];const b=await parseBody(r);if(!b)return json({error:'Invalid body'},400);const ex=await env.DB.prepare('SELECT * FROM support_tickets WHERE id=? AND organization_id=?').bind(id,oid).first();if(!ex)return json({error:'Not found'},404);const customerId=b.customer_id??b.customerId,assignedTo=b.assigned_to??b.assignedTo;if(customerId&&!await env.DB.prepare('SELECT id FROM customers WHERE id=? AND organization_id=?').bind(customerId,oid).first())return json({error:'Customer not found'},404);if(assignedTo&&!await env.DB.prepare('SELECT id FROM users WHERE id=? AND organization_id=?').bind(assignedTo,oid).first())return json({error:'Assigned staff not found'},404);const fields={status:b.status,priority:b.priority,assigned_to:assignedTo,customer_id:customerId,resolution:b.resolution,description:b.description};const f=Object.keys(fields).filter(k=>fields[k]!==undefined);const u=[],p=[];for(const x of f){u.push(x+'=?');p.push(fields[x])}if(!u.length)return json({error:'No fields'},400);u.push("updated_at=datetime('now')");p.push(id,oid);await env.DB.prepare('UPDATE support_tickets SET '+u.join(', ')+' WHERE id=? AND organization_id=?').bind(...p).run();return json(await env.DB.prepare('SELECT * FROM support_tickets WHERE id=?').bind(id).first())}
+async function updateComp(r,env,path,oid,uid,ip){
+ const id=path.split('/')[3],b=await parseBody(r);
+ if(!b)return json({error:'Invalid body'},400);
+ const ex=await env.DB.prepare('SELECT * FROM support_tickets WHERE id=? AND organization_id=?').bind(id,oid).first();
+ if(!ex)return json({error:'Not found'},404);
+ const customerId=Object.hasOwn(b,'customer_id')?b.customer_id:(Object.hasOwn(b,'customerId')?b.customerId:ex.customer_id);
+ const assignedTo=Object.hasOwn(b,'assigned_to')?b.assigned_to:(Object.hasOwn(b,'assignedTo')?b.assignedTo:ex.assigned_to);
+ if(customerId&&!await env.DB.prepare('SELECT id FROM customers WHERE id=? AND organization_id=?').bind(customerId,oid).first())return json({error:'Customer not found'},404);
+ if(assignedTo&&!await env.DB.prepare("SELECT id FROM users WHERE id=? AND organization_id=? AND status='active'").bind(assignedTo,oid).first())return json({error:'Active assigned staff not found in this workspace'},404);
+ const status=b.status??ex.status,priority=b.priority??ex.priority;
+ if(!['open','in_progress','resolved','closed'].includes(status))return json({error:'Invalid ticket status'},400);
+ if(!['low','normal','medium','high','urgent'].includes(priority))return json({error:'Invalid ticket priority'},400);
+ const resolution=Object.hasOwn(b,'resolutionNote')?b.resolutionNote:(Object.hasOwn(b,'resolution')?b.resolution:ex.resolution);
+ if(resolution!==null&&(typeof resolution!=='string'||resolution.trim().length>2000))return json({error:'Resolution note must be text up to 2000 characters'},400);
+ const description=Object.hasOwn(b,'description')?b.description:ex.description;
+ if(description!==null&&(typeof description!=='string'||description.length>5000))return json({error:'Description must be text up to 5000 characters'},400);
+ const assignmentChanged=assignedTo!==ex.assigned_to;
+ await env.DB.prepare("UPDATE support_tickets SET status=?,priority=?,assigned_to=?,assigned_at=CASE WHEN ?=1 THEN CASE WHEN ? IS NULL THEN NULL ELSE datetime('now') END ELSE assigned_at END,customer_id=?,resolution=?,resolved_at=CASE WHEN ? IN ('resolved','closed') THEN COALESCE(resolved_at,datetime('now')) ELSE NULL END,description=?,updated_at=datetime('now') WHERE id=? AND organization_id=?")
+  .bind(status,priority,assignedTo||null,assignmentChanged?1:0,assignedTo||null,customerId||null,resolution?.trim()||null,status,description||null,id,oid).run();
+ await audit(env,oid,uid,'update_ticket','Ticket:'+id,ip);
+ return json({success:true,data:await env.DB.prepare('SELECT t.*,u.full_name AS assignee_name FROM support_tickets t LEFT JOIN users u ON u.id=t.assigned_to AND u.organization_id=t.organization_id WHERE t.id=? AND t.organization_id=?').bind(id,oid).first()});
+}
 
 
 async function notifyAdmins(env,oid,title,message,type='info'){
