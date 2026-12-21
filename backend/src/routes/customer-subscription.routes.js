@@ -54,12 +54,13 @@ export function registerCustomerRoutes(app,{db,auth,id,audit,fail}) {
 
   app.post("/api/v1/customers",auth,(req,res)=>{
     const b=req.body||{},name=clean(b.fullName),phone=clean(b.phone||""),email=clean(b.email||"");
-    const address=clean(b.address||""),serviceAddress=clean(b.serviceAddress||b.address||""),area=clean(b.coverageArea||"");
+    const address=clean(b.address||""),serviceAddress=clean(b.serviceAddress||b.address||""),area=clean(b.coverageArea||""),coverageAreaId=clean(b.coverageAreaId||"");
     const status=b.status||"active",connection=b.connectionStatus||"pending";
     if(typeof name!=="string"||!name||name.length>160)return fail(res,400,"Customer name is required (maximum 160 characters).");
     if(typeof phone!=="string"||phone.length>40||typeof email!=="string"||!validEmail(email)||email.length>254)return fail(res,400,"Enter a valid email and phone number.");
     if(typeof address!=="string"||address.length>500||typeof serviceAddress!=="string"||serviceAddress.length>500||typeof area!=="string"||area.length>120)return fail(res,400,"Service address or coverage area is too long or invalid.");
     if(!customerStatuses.has(status)||!connectionStatuses.has(connection))return fail(res,400,"Invalid customer or connection status.");
+    if(coverageAreaId&&!db.prepare("SELECT id FROM coverage_areas WHERE id=? AND tenant_id=? AND status='active'").get(coverageAreaId,req.user.tenant_id))return fail(res,404,"Active coverage area not found in this workspace.");
     if(b.installationDate&&!validDate(b.installationDate))return fail(res,400,"Installation date must use YYYY-MM-DD.");
     const customerId=id();
     try {
@@ -70,8 +71,8 @@ export function registerCustomerRoutes(app,{db,auth,id,audit,fail}) {
         const sequence=Math.max(storedNext,existingMax+1);
         const accountNumber="NXS-"+String(sequence).padStart(7,"0");
         db.prepare("UPDATE tenant_customer_sequences SET next_value=? WHERE tenant_id=?").run(sequence+1,req.user.tenant_id);
-        db.prepare("INSERT INTO customers(id,tenant_id,customer_code,account_number,full_name,phone,email,address,service_address,coverage_area,installation_date,status,connection_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
-          .run(customerId,req.user.tenant_id,accountNumber,accountNumber,name,phone||null,email||null,address||null,serviceAddress||null,area||null,b.installationDate||null,status,connection);
+        db.prepare("INSERT INTO customers(id,tenant_id,customer_code,account_number,full_name,phone,email,address,service_address,coverage_area,coverage_area_id,installation_date,status,connection_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+          .run(customerId,req.user.tenant_id,accountNumber,accountNumber,name,phone||null,email||null,address||null,serviceAddress||null,area||null,coverageAreaId||null,b.installationDate||null,status,connection);
         const customer=getCustomer(customerId,req.user.tenant_id);
         addConnectionHistory(req.user,customer,"registered",null,connection,"Customer account created");
         audit(req.user,"create","customer",customerId);
@@ -118,14 +119,16 @@ export function registerCustomerRoutes(app,{db,auth,id,audit,fail}) {
       email:clean(b.email??customer.email??""),address:clean(b.address??customer.address??""),
       serviceAddress:clean(b.serviceAddress??customer.service_address??""),area:clean(b.coverageArea??customer.coverage_area??""),
       status:b.status??customer.status,connection:b.connectionStatus??customer.connection_status,
+      coverageAreaId:b.coverageAreaId??customer.coverage_area_id??null,
       installationDate:b.installationDate??customer.installation_date
     };
     if(typeof v.name!=="string"||!v.name||v.name.length>160||typeof v.phone!=="string"||v.phone.length>40||typeof v.email!=="string"||!validEmail(v.email)||v.email.length>254||typeof v.address!=="string"||v.address.length>500||typeof v.serviceAddress!=="string"||v.serviceAddress.length>500||typeof v.area!=="string"||v.area.length>120)return fail(res,400,"Invalid customer name, contact details, service address or coverage area.");
     if(!customerStatuses.has(v.status)||!connectionStatuses.has(v.connection))return fail(res,400,"Invalid customer or connection status.");
+    if(v.coverageAreaId&&!db.prepare("SELECT id FROM coverage_areas WHERE id=? AND tenant_id=? AND status='active'").get(v.coverageAreaId,req.user.tenant_id))return fail(res,404,"Active coverage area not found in this workspace.");
     if(v.installationDate&&!validDate(v.installationDate))return fail(res,400,"Installation date must use YYYY-MM-DD.");
     withTransaction(db,()=>{
-      db.prepare("UPDATE customers SET full_name=?,phone=?,email=?,address=?,service_address=?,coverage_area=?,installation_date=?,status=?,connection_status=? WHERE id=? AND tenant_id=?")
-        .run(v.name,v.phone||null,v.email||null,v.address||null,v.serviceAddress||null,v.area||null,v.installationDate||null,v.status,v.connection,customer.id,req.user.tenant_id);
+      db.prepare("UPDATE customers SET full_name=?,phone=?,email=?,address=?,service_address=?,coverage_area=?,coverage_area_id=?,installation_date=?,status=?,connection_status=? WHERE id=? AND tenant_id=?")
+        .run(v.name,v.phone||null,v.email||null,v.address||null,v.serviceAddress||null,v.area||null,v.coverageAreaId,v.installationDate||null,v.status,v.connection,customer.id,req.user.tenant_id);
       if(v.connection!==customer.connection_status)addConnectionHistory(req.user,customer,"connection_status_changed",customer.connection_status,v.connection);
       if(v.installationDate!==customer.installation_date)addConnectionHistory(req.user,customer,"installation_date_changed",customer.installation_date,v.installationDate);
       audit(req.user,"update","customer",customer.id);
