@@ -191,6 +191,19 @@ if (!db.prepare("SELECT version FROM schema_migrations WHERE version=?").get(sql
 }
 
 
+const ticketAssignmentMigrationVersion = "013_ticket_assignment_workflow";
+if (!db.prepare("SELECT version FROM schema_migrations WHERE version=?").get(ticketAssignmentMigrationVersion)) {
+  const migrationSql = readFileSync(new URL("../../migrations/013_ticket_assignment_workflow.sql", import.meta.url), "utf8");
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec(migrationSql);
+    db.prepare("INSERT INTO schema_migrations(version) VALUES(?)").run(ticketAssignmentMigrationVersion);
+    db.exec("COMMIT");
+  } catch (error) {
+    try { db.exec("ROLLBACK"); } catch { /* preserve migration failure */ }
+    throw new Error("Database migration " + ticketAssignmentMigrationVersion + " failed: " + error.message);
+  }
+}
 const zoneFinanceMigrationVersion = "012_zone_finance";
 if (!db.prepare("SELECT version FROM schema_migrations WHERE version=?").get(zoneFinanceMigrationVersion)) {
   const migrationSql = readFileSync(new URL("../../migrations/012_zone_finance.sql", import.meta.url), "utf8");
