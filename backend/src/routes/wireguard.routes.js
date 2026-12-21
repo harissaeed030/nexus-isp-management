@@ -3,6 +3,7 @@ const validKey = v => typeof v === "string" && /^[A-Za-z0-9+/]{43}=$/.test(v);
 export const isValidWireGuardIPv4 = v => typeof v === "string" && /^(?:\d{1,3}\.){3}\d{1,3}$/.test(v) && v.split(".").every(part => Number(part) <= 255);
 export const isValidWireGuardHost = v => typeof v === "string" && v.length <= 253 && (isValidWireGuardIPv4(v) || (!/^(?:\d+\.){3}\d+$/.test(v) && /^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(v)));
 export const isValidWireGuardPool = v => typeof v === "string" && /^10\.\d{1,3}\.\d{1,3}\.0\/24$/.test(v) && v.split("/")[0].split(".").every(part => Number(part) <= 255);
+export function wireGuardGatewayAddress(pool) { if (!isValidWireGuardPool(pool)) throw new Error("A valid WireGuard /24 pool is required."); return pool.replace(/\.0\/24$/, ".1"); }
 const validHost = isValidWireGuardHost;
 export function nextWireGuardAddress(rows,pool="10.77.0.0/24") {
  const m=/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/.exec(pool);
