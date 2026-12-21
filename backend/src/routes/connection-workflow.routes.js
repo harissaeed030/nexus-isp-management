@@ -7,10 +7,10 @@ export function registerConnectionWorkflowRoutes(app,{db,auth,id=()=>randomUUID(
   const tenant=req=>req.user.tenant_id;
   const clean=v=>typeof v==="string"?v.trim():"";
 
-  app.get("/api/v1/connection-applications",auth,(req,res)=>{
+  app.get(["/api/v1/connection-applications","/api/v1/operations/applications"],auth,(req,res)=>{
     if(!staffRoles.includes(req.user.role))return fail(res,403,"Access denied.");
     const ownTech=req.user.role==="technician";
-    const rows=db.prepare(`SELECT a.*,ca.name coverage_area_name,p.name package_name,
+    const rows=db.prepare(`SELECT a.*,ca.name coverage_area,p.name package_name,
       (SELECT fa.id FROM field_assignments fa WHERE fa.tenant_id=a.tenant_id AND fa.application_id=a.id AND fa.status IN ('assigned','in_progress') ORDER BY fa.created_at DESC LIMIT 1) active_assignment_id
       FROM connection_applications a LEFT JOIN coverage_areas ca ON ca.id=a.coverage_area_id
       LEFT JOIN packages p ON p.id=a.package_id
@@ -19,7 +19,7 @@ export function registerConnectionWorkflowRoutes(app,{db,auth,id=()=>randomUUID(
     res.json({success:true,data:rows});
   });
 
-  app.post("/api/v1/connection-applications",auth,canManage,(req,res)=>{
+  app.post(["/api/v1/connection-applications","/api/v1/operations/applications"],auth,canManage,(req,res)=>{
     const b=req.body||{},fullName=clean(b.fullName),phone=clean(b.phone),address=clean(b.address);
     if(!fullName||fullName.length>160||!phone||phone.length>40||!address||address.length>500)
       return fail(res,400,"Name, phone and address are required and must be within limits.");
@@ -33,7 +33,7 @@ export function registerConnectionWorkflowRoutes(app,{db,auth,id=()=>randomUUID(
     res.status(201).json({success:true,data:db.prepare("SELECT * FROM connection_applications WHERE id=? AND tenant_id=?").get(applicationId,tenant(req))});
   });
 
-  app.patch("/api/v1/connection-applications/:id",auth,canManage,(req,res)=>{
+  app.patch(["/api/v1/connection-applications/:id","/api/v1/operations/applications/:id"],auth,canManage,(req,res)=>{
     const current=db.prepare("SELECT * FROM connection_applications WHERE id=? AND tenant_id=?").get(req.params.id,tenant(req));
     if(!current)return fail(res,404,"Connection application not found.");
     const b=req.body||{},status=b.status??current.status;
