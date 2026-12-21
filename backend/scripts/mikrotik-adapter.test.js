@@ -28,4 +28,4 @@ test("router inventory and live provisioning use distinct permissions",()=>{
 });
 
 
-test("MikroTik API login rejects a silent router after the socket inactivity timeout",async()=>{const server=net.createServer(()=>{});await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));const api=new MikroTikApi({host:"127.0.0.1",port:8728,username:"test",password:"test",timeout:40});try{await assert.rejects(api.connect(),/timed out/i);}finally{api.close();await new Promise(resolve=>server.close(resolve));}});
+test("MikroTik API login rejects a silent router after the socket inactivity timeout",async()=>{const server=net.createServer(()=>{});await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));const api=new MikroTikApi({host:"127.0.0.1",port:server.address().port,username:"test",password:"test",timeout:40});try{await assert.rejects(api.connect(),/timed out/i);}finally{api.close();await new Promise(resolve=>server.close(resolve));}});
