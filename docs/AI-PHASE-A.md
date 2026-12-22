@@ -42,4 +42,4 @@ Use a model appropriate to the provisioned inference service. The example model 
 
 ## Tests
 
-Run `node --test scripts/ai-provider.test.js` from `backend/`, then `npm run verify`.
+Run `node --test scripts/ai-provider.test.js scripts/ai-routes.test.js` from `backend/`, then `npm run verify`.
