@@ -63,7 +63,7 @@ export function permissionFor(path,method) {
   const verb=String(method||"GET").toUpperCase();
   const matches=base=>path===base||path.startsWith(base+"/");
   if(path==="/api/v1/dashboard")return verb==="GET"?"dashboard.read":null;
-  if(path==="/api/v1/ai/chat")return verb==="POST"?"ai.chat":null;
+  if(matches("/api/v1/ai"))return ["GET","POST"].includes(verb)?"ai.chat":null;
   if(matches("/api/v1/exports")){
     if(verb!=="GET")return null;
     if(path==="/api/v1/exports/customers.csv")return "customers.read";
