@@ -3,34 +3,52 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { listApiCatalog } from "../src/services/api-catalog.js";
 
-test("catalog exposes the upstream directory categories without executing providers", () => {
+test("catalog combines both upstream directories without executing providers", () => {
   const result = listApiCatalog();
-  assert.equal(result.sourceUrl, "https://github.com/cporter202/API-mega-list");
   assert.equal(result.catalogOnly, true);
+  assert.equal(result.providerExecutionEnabled, false);
   assert.equal(result.pricingStatus, "unverified");
-  assert.equal(result.count, 24);
-  assert.ok(result.categories.some(item => item.id === "ai-apis-1555"));
-  assert.ok(result.categories.some(item => item.id === "mcp-servers-apis-289"));
-  assert.ok(result.categories.some(item => item.id === "open-source-apis-84"));
+  assert.equal(result.count, 41);
+  assert.equal(result.sources.length, 2);
+  assert.ok(result.categories.some(item =>
+    item.sourceId === "api-mega-list" && item.id === "ai-apis-1555"
+  ));
+  assert.ok(result.categories.some(item =>
+    item.sourceId === "scraping-apis-for-devs" && item.id === "ai-apis-173"
+  ));
+  assert.ok(result.categories.some(item => item.id === "mcp-servers-apis-28"));
   for (const item of result.categories) {
-    assert.match(item.url, /^https:\/\/github\.com\/cporter202\/API-mega-list\/tree\/main\//);
+    assert.match(item.url, /^https:\/\/github\.com\/cporter202\//);
   }
 });
 
-test("catalog search is case-insensitive and returns an empty list for unknown terms", () => {
+test("catalog search is case-insensitive and searches source and category names", () => {
   assert.deepEqual(
-    listApiCatalog({ query: "mCp" }).categories.map(item => item.id),
-    ["mcp-servers-apis-289"]
+    listApiCatalog({ query: "mCp" }).categories.map(item => item.id).sort(),
+    ["mcp-servers-apis-28", "mcp-servers-apis-289"]
   );
   assert.equal(listApiCatalog({ query: "not-a-category" }).count, 0);
-  assert.equal(listApiCatalog({ query: "  AI  " }).count, 1);
+  assert.equal(listApiCatalog({ query: "  scraping APIs  " }).count, 17);
+  assert.equal(listApiCatalog({ query: "  AI  " }).count, 2);
 });
 
-test("catalog output does not contain credentials or claim free provider access", () => {
+test("catalog discloses unknown pricing and missing license metadata", () => {
+  const result = listApiCatalog();
+  const scrapingSource = result.sources.find(item =>
+    item.id === "scraping-apis-for-devs"
+  );
+  assert.equal(scrapingSource.licenseStatus, "not-provided");
+  assert.equal(result.licenseStatus, "not-verified");
+  assert.match(result.policy, /does not establish that a provider is free/i);
+  assert.match(result.policy, /licensed for commercial use/i);
+});
+
+test("catalog output contains no credentials and does not enable paid provider execution", () => {
   const serialized = JSON.stringify(listApiCatalog());
   assert.doesNotMatch(serialized, /api[_-]?key|access[_-]?token|secret/i);
-  assert.match(serialized, /pricingStatus/);
+  assert.match(serialized, /providerExecutionEnabled/);
   assert.match(serialized, /unverified/);
+  assert.match(serialized, /paid Actors are not executed/i);
 });
 
 test("integration endpoint is authenticated and only exposes read-only catalog data", () => {
