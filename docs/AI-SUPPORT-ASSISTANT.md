@@ -38,7 +38,7 @@ npm run check
 npm test
 ```
 
-This is a stacked draft pull request against `feature/nexus-ai-phase-a`. Merge Phase A first, then retarget this PR to `main` and rerun all checks before release.
+Phase A and Phase B are included together in draft pull request #135, based directly on `main`. Keep the PR in draft until all required checks pass and the changes receive review. Do not deploy from this draft.
 
 ## Example request
 
