@@ -1,21 +1,29 @@
-# API Mega List integration — Phase A
+# API directory integration — Phase A
 
 ## What was added
 
-NEXUS exposes the upstream API Mega List as an authenticated, read-only discovery endpoint:
+NEXUS exposes two upstream API directories through one authenticated, read-only discovery endpoint:
 
 - `GET /api/v1/integrations/catalog`
 - Optional search: `GET /api/v1/integrations/catalog?q=ai`
 - Requires an existing NEXUS bearer-token session.
-- Returns category labels and links to the upstream GitHub directory.
+- Returns 41 category links: 24 from API Mega List and 17 from Scraping APIs for Developers.
+- Each category retains its source repository attribution.
 
-The registry contains the 24 browsable sections currently present in the upstream repository, including Featured, AI, Agents, Automation, Developer Tools, Integrations, MCP Servers and Open Source.
+## Source and licensing disclosures
+
+- [API Mega List](https://github.com/cporter202/API-mega-list)
+- [Scraping APIs for Developers](https://github.com/cporter202/scraping-apis-for-devs)
+
+The repositories do not provide a declared repository license in their GitHub metadata. This catalog therefore marks licensing as unverified; it does not grant permission to reuse directory contents or scrape any third-party website.
+
+The Scraping APIs for Developers README advertises 2,622 entries and includes an APIMesa pay-per-call marketplace promotion. Its "Open Source" category label is not proof that every listed API or its data is open source. Directory inclusion does not establish that a provider is free, operational, secure, or licensed for commercial use.
 
 ## Explicit safety boundary
 
-This phase does **not** call Apify, execute Actors, scrape external services, install MCP servers, add provider credentials, or write to customer/network/financial records. The upstream repository is a directory, not a single API or a guarantee that listed providers are free.
+This phase does **not** call Apify, execute Actors, scrape external services, install MCP servers, add provider credentials, or write to customer/network/financial records. The directories are discovery indexes, not executable adapters or guarantees of free access.
 
-Every provider's pricing, terms, authentication, rate limits, privacy/data processing and reliability must be checked independently. The catalog reports pricing as `unverified`; a directory entry is not marked free merely because it is listed.
+Every provider's pricing, terms, authentication, rate limits, privacy/data processing, legal basis and reliability must be checked independently. The catalog reports pricing as `unverified`; a directory entry is never marked free merely because it is listed.
 
 ## Zero-budget selection policy
 
@@ -28,7 +36,7 @@ Before a provider is promoted to an executable adapter:
 5. Add unit tests with mocked HTTP responses and tenant-isolation tests where tenant data is involved.
 6. Keep the adapter disabled by default until staging acceptance.
 
-Do not use paid Apify Actors or sponsored listings under the zero-budget policy unless the owner separately changes that policy.
+Do not use paid Apify Actors, pay-per-call marketplaces or sponsored listings under the zero-budget policy unless the owner separately changes that policy.
 
 ## Existing NEXUS boundaries preserved
 
@@ -41,7 +49,7 @@ Do not use paid Apify Actors or sponsored listings under the zero-budget policy 
 
 ## Verification
 
-The new tests validate the category registry, search behavior, pricing disclosure, credential-free output, and authenticated read-only route wiring. They are included in the existing `backend npm run check` and `backend npm test` commands.
+The tests validate both directory registries, source attribution, search behavior, the Featured path, pricing/licensing disclosures, credential-free output, and authenticated read-only route wiring. They are included in the existing `backend npm run check` and `backend npm test` commands.
 
 Run locally with Node.js 22.13+:
 
