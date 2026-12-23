@@ -65,7 +65,7 @@ function consumeRateLimit(user, res) {
   return true;
 }
 
-export function registerAiRoutes(app, { auth, env, fail, provider: injectedProvider } = {}) {
+export function registerAiRoutes(app, { auth, env, fail, provider: injectedProvider, db } = {}) {
   const provider = injectedProvider || createAiProvider({
     provider: env.aiProvider || "disabled",
     baseUrl: env.aiBaseUrl,
