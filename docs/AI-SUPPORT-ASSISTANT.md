@@ -39,3 +39,15 @@ npm test
 ```
 
 This is a stacked draft pull request against `feature/nexus-ai-phase-a`. Merge Phase A first, then retarget this PR to `main` and rerun all checks before release.
+
+## Example request
+
+Use a NEXUS session token in the server-side or authorized staff client. Do not put bearer tokens in source control or public links.
+
+```sh
+curl -X POST "https://YOUR_NEXUS_API/api/v1/tickets/TICKET_ID/ai-draft" \
+  -H "Authorization: Bearer $NEXUS_TOKEN" \
+  -H "Accept: application/json"
+```
+
+A successful response includes `data.draft`, `sent: false` and `ticketUpdated: false`. A human agent remains responsible for reviewing and sending the draft. If the provider is disabled, the endpoint returns HTTP 503 without reading the ticket.
