@@ -51,7 +51,7 @@ test("explicit enablement is honored only after every gate passes", () => {
 });
 
 test("wildcard, malformed and empty outbound host allowlists are rejected", () => {
-  for (const outboundHosts of [["*.example.com"], ["https://api.example.com"], ["api.example.com/path"], ["127.0.0.1"], ["::1"], ["localhost"], ["bad host.example"], []]) {
+  for (const outboundHosts of [["*.example.com"], ["https://api.example.com"], ["api.example.com/path"], ["127.0.0.1"], ["::1"], ["localhost"], ["api.localhost"], ["api.local"], ["api.localdomain"], ["api.internal"], ["api.test"], ["api.invalid"], ["api.example"], ["api.home.arpa"], ["api.123"], ["bad host.example"], []]) {
     assert.equal(evaluateProvider(verifiedProvider({ outboundHosts })).eligible, false);
   }
 });
