@@ -313,9 +313,25 @@ if(v==="tr069"){
 if(v==="reports"){let d=(await call("/api/v1/reports/summary")).data;page("Reports","Revenue and outstanding receivables.",'<div class="nx-grid"><div class="nx-kpi"><small>Payments received</small><b>'+money(d.revenuePkr)+'</b></div><div class="nx-kpi"><small>Outstanding</small><b>'+money(d.outstandingPkr)+'</b></div></div>'+table(["MONTH","REVENUE"],d.monthlyRevenue.map(x=>'<tr><td>'+esc(x.month)+'</td><td>'+money(x.revenue)+'</td></tr>').join(""))+table(["INVOICE STATUS","COUNT"],d.invoiceCounts.map(x=>'<tr><td>'+esc(x.status)+'</td><td>'+x.count+'</td></tr>').join("")))}
 if(v==="tickets"){
  let z=await Promise.all([call("/api/v1/tickets"),call("/api/v1/customers")]),d=z[0].data,c=z[1].data;
- const rows=d.map(x=>'<tr><td>'+esc(x.customer_name)+'</td><td>'+esc(x.subject)+'</td><td>'+esc(x.priority)+'</td><td><select data-ticket-status="'+esc(x.id)+'">'+["open","in_progress","resolved","closed"].map(s=>'<option value="'+s+'" '+(x.status===s?"selected":"")+'>'+s.replace("_"," ")+'</option>').join("")+'</select></td><td><button class="nx-btn" type="button" data-ticket-save="'+esc(x.id)+'">Update</button></td></tr>').join("");
+ const rows=d.map(x=>'<tr><td>'+esc(x.customer_name)+'</td><td>'+esc(x.subject)+'</td><td>'+esc(x.priority)+'</td><td><select data-ticket-status="'+esc(x.id)+'">'+["open","in_progress","resolved","closed"].map(s=>'<option value="'+s+'" '+(x.status===s?"selected":"")+'>'+s.replace("_"," ")+'</option>').join("")+'</select></td><td><button class="nx-btn" type="button" data-ticket-save="'+esc(x.id)+'">Update</button> <button class="nx-btn" type="button" data-ticket-ai="'+esc(x.id)+'">AI draft</button></td></tr>').join("");
  page("Support tickets","Register complaints, assign priority and update each ticket through resolution.",'<form id="nxAdd" class="nx-panel nx-row"><select name="customerId" required><option value="">Customer</option>'+c.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.full_name)+'</option>').join("")+'</select><input name="subject" required maxlength="180" placeholder="Complaint subject"><select name="priority"><option value="normal">Normal</option><option value="low">Low</option><option value="high">High</option><option value="urgent">Urgent</option></select><input name="description" placeholder="Details"><button class="nx-btn">Create ticket</button></form>'+table(["CUSTOMER","SUBJECT","PRIORITY","STATUS","ACTIONS"],rows));
  content.querySelectorAll("[data-ticket-save]").forEach(button=>button.onclick=async()=>{const id=button.dataset.ticketSave,status=content.querySelector('[data-ticket-status="'+id+'"]').value;try{await call("/api/v1/tickets/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify({status})});msg("Ticket status updated");load("tickets")}catch(error){msg(error.message)}});
+ content.querySelectorAll("[data-ticket-ai]").forEach(button=>button.onclick=async()=>{
+  const id=button.dataset.ticketAi;
+  button.disabled=true;
+  button.textContent="Drafting…";
+  try{
+   const result=await call("/api/v1/tickets/"+encodeURIComponent(id)+"/ai-draft",{method:"POST"});
+   const draft=String(result.data?.draft||"");
+   showCustomerPanel("AI suggested reply · human review required",'<label for="nxTicketAiDraft"><b>Suggested customer reply</b></label><textarea id="nxTicketAiDraft" readonly rows="9" style="width:100%;min-height:190px;margin-top:8px;padding:12px;border:1px solid #dce7e2;border-radius:8px;resize:vertical">'+esc(draft)+'</textarea><p style="color:#71817d;font-size:12px">This is a draft only. It has not been sent and the ticket has not been changed.</p><button class="nx-btn" type="button" id="nxTicketAiCopy">Copy draft</button>');
+   $("#nxTicketAiCopy").onclick=async()=>{
+    const field=$("#nxTicketAiDraft");
+    try{await navigator.clipboard.writeText(field.value);msg("Draft copied to clipboard")}
+    catch{field.focus();field.select();msg("Select and copy the draft manually")}
+   };
+  }catch(error){msg(error.message)}
+  finally{button.disabled=false;button.textContent="AI draft"}
+ });
 }
 if(v==="audit"){let d=(await call("/api/v1/audit-logs")).data;page("Activity log","Recent workspace actions.",table(["ACTION","TYPE","RECORD","DATE"],d.map(x=>'<tr><td>'+esc(x.action)+'</td><td>'+esc(x.resource_type)+'</td><td>'+esc(x.resource_id)+'</td><td>'+esc(x.created_at)+'</td></tr>').join("")))}
 $("#nxAdd")?.addEventListener("submit",async e=>{e.preventDefault();let b=Object.fromEntries(new FormData(e.currentTarget)),paths={customers:"/api/v1/customers",packages:"/api/v1/packages",subscriptions:"/api/v1/subscriptions",billing:"/api/v1/invoices",tickets:"/api/v1/tickets",routers:"/api/v1/routers",staff:"/api/v1/staff"};try{await call(paths[view],{method:"POST",body:JSON.stringify(b)});msg("Saved successfully");load(view)}catch(x){msg(x.message)}});
