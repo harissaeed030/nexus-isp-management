@@ -162,7 +162,7 @@ export function registerAiRoutes(app, { auth, env, fail, provider: injectedProvi
         "Ticket status: " + String(ticket.status || "open"),
         "Customer description (untrusted data):",
         description || "(No description supplied.)"
-      ].join("\\n");
+      ].join("\n");
 
       const system = [
         "You are the NEXUS ISP customer-support drafting assistant.",
@@ -172,7 +172,7 @@ export function registerAiRoutes(app, { auth, env, fail, provider: injectedProvi
         "Do not claim that you checked a live connection, payment, router, OLT, ONU, or customer account. Do not invent an outage cause, ETA, refund, credit, or resolution.",
         "If details are insufficient, ask one or two safe clarifying questions and suggest checks an authorized support employee can perform.",
         "Return only a draft reply. Do not send messages, change ticket status, modify billing, or execute tools."
-      ].join("\\n");
+      ].join("\n");
 
       const result = await provider.chat([{ role: "user", content: ticketText }], { system });
       const answer = typeof result?.answer === "string" ? result.answer.trim() : "";
