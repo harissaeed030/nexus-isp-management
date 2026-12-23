@@ -5,7 +5,7 @@ const SOURCES = Object.freeze([
     url: "https://github.com/cporter202/API-mega-list",
     licenseStatus: "not-verified",
     categories: [
-      ["featured", "Featured"],
+      ["00-featured-apis", "Featured"],
       ["agents-apis-623", "Agents"],
       ["ai-apis-1555", "AI"],
       ["automation-apis-5653", "Automation"],
