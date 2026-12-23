@@ -1,0 +1,41 @@
+# NEXUS AI Support Draft Assistant — Phase B
+
+## Endpoint
+
+`POST /api/v1/tickets/:id/ai-draft`
+
+Requires a valid NEXUS session and the `tickets.read` permission. The endpoint uses the configured self-hosted NEXUS AI provider; it does not fall back to a paid hosted provider.
+
+## Behavior
+
+- Loads only `id, subject, description, priority, status` from `support_tickets`.
+- The lookup always includes both ticket ID and authenticated tenant ID.
+- Does not load customer name, phone, address, invoice, payment, router or device data.
+- Sends bounded ticket text to the configured server-side provider.
+- Returns a suggested reply for a human agent to review and copy.
+- Does not send a message, update the ticket, write an audit record, or change any ISP data.
+- Uses the existing per-user AI rate limit.
+- Returns 503 when the self-hosted AI provider is disabled.
+
+## Safety
+
+Ticket text is untrusted input. The system prompt instructs the model to ignore embedded instructions, never request passwords/OTPs/API keys/payment-card or router credentials, and never claim that it checked or changed network or billing state.
+
+The AI output is a draft only. A human support employee must review and send it through the existing approved communication workflow.
+
+## Zero-budget deployment
+
+The endpoint uses the Ollama provider introduced in NEXUS AI Phase A. Ollama must be self-hosted and explicitly configured server-side. Do not assume a cloud machine can run a model until RAM/CPU capacity and deployment constraints are known. No paid Apify Actor or paid inference API is required or enabled.
+
+## Verification
+
+The route tests cover tenant-scoped lookup, foreign-ticket not-found behavior, disabled-provider behavior, prompt-injection boundaries, permission mapping, and the explicit no-send/no-update response contract.
+
+Run in the backend with Node.js 22.13+:
+
+```sh
+npm run check
+npm test
+```
+
+This is a stacked draft pull request against `feature/nexus-ai-phase-a`. Merge Phase A first, then retarget this PR to `main` and rerun all checks before release.
