@@ -43,10 +43,12 @@ test("AI chat uses injected server-side provider and maps model role to assistan
   } };
   const handlers = setup({ provider });
   const res = response();
-  await handlers.get ? handlers.get("POST /api/v1/ai/chat")({
+  const handler = handlers.get("POST /api/v1/ai/chat");
+  assert.equal(typeof handler, "function");
+  await handler({
     user: user("chat-user-1"),
     body: { messages: [{ role: "user", content: "Salam" }] }
-  }, res) : null;
+  }, res);
   assert.equal(res.body.answer, "Assalam o alaikum");
   assert.equal(res.body.provider, "ollama");
   assert.equal(received.messages[0].role, "user");
