@@ -130,7 +130,7 @@ test("ticket draft reads only a tenant-scoped ticket and never writes or sends i
 
 test("ticket draft returns not found when the ticket is outside the authenticated tenant", async () => {
   const db = { prepare(sql) {
-    assert.match(sql, /WHERE id=\\? AND tenant_id=\\?/);
+    assert.equal(sql.includes("WHERE id=? AND tenant_id=?"), true);
     return { get() { return null; } };
   } };
   let called = false;
