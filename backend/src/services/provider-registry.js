@@ -1,6 +1,15 @@
 import { isIP } from "node:net";
 
 const HOST_PATTERN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+$/i;
+const RESERVED_SUFFIXES = [".localhost", ".local", ".localdomain", ".internal", ".test", ".invalid", ".example", ".home.arpa"];
+
+function isPublicHostname(host) {
+  if (typeof host !== "string" || !HOST_PATTERN.test(host) || isIP(host)) return false;
+  const normalized = host.toLowerCase();
+  const tld = normalized.split(".").at(-1);
+  const validTld = /^[a-z]{2,63}$/.test(tld) || /^xn--[a-z0-9-]{2,59}$/.test(tld);
+  return validTld && !RESERVED_SUFFIXES.some(suffix => normalized.endsWith(suffix));
+}
 
 function isHttpsUrl(value) {
   try {
