@@ -51,9 +51,15 @@ test("explicit enablement is honored only after every gate passes", () => {
 });
 
 test("wildcard, malformed and empty outbound host allowlists are rejected", () => {
-  for (const outboundHosts of [["*.example.com"], ["https://api.example.com"], ["api.example.com/path"], ["127.0.0.1"], ["::1"], []]) {
+  for (const outboundHosts of [["*.example.com"], ["https://api.example.com"], ["api.example.com/path"], ["127.0.0.1"], ["::1"], ["localhost"], ["bad host.example"], []]) {
     assert.equal(evaluateProvider(verifiedProvider({ outboundHosts })).eligible, false);
   }
+});
+
+test("valid hostnames are accepted and normalized", () => {
+  const result = evaluateProvider(verifiedProvider({ outboundHosts: ["API.Example.COM", "api.example.com"] }));
+  assert.equal(result.eligible, true);
+  assert.deepEqual(result.outboundHosts, ["api.example.com"]);
 });
 
 test("non-HTTPS URLs and URLs with embedded credentials are rejected", () => {
