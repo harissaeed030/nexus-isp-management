@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - build/nexus-isp-core
+      - feature/nexus-ai-phase-b-support-agent
   pull_request:
     branches:
       - main
