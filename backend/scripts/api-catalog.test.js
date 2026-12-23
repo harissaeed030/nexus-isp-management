@@ -48,7 +48,7 @@ test("catalog output contains no credentials and does not enable paid provider e
   assert.doesNotMatch(serialized, /api[_-]?key|access[_-]?token|secret/i);
   assert.match(serialized, /providerExecutionEnabled/);
   assert.match(serialized, /unverified/);
-  assert.match(serialized, /paid Actors are not executed/i);
+  assert.match(serialized, /No provider APIs, scraping jobs or paid Actors are executed/i);
 });
 
 test("integration endpoint is authenticated and only exposes read-only catalog data", () => {
