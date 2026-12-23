@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { registerAiRoutes } from "../src/routes/ai.routes.js";
+import { permissionFor } from "../src/lib/permissions.js";
 
-function setup({ env = {}, provider = null } = {}) {
+function setup({ env = {}, provider = null, db = null } = {}) {
   const handlers = new Map();
   const app = {
     get(path, ...args) { handlers.set("GET " + path, args.at(-1)); },
@@ -12,7 +13,7 @@ function setup({ env = {}, provider = null } = {}) {
   registerAiRoutes(app, { auth: (_req, _res, next) => next?.(), env: {
     aiProvider: "disabled", geminiApiKey: "", geminiModel: "gemini-test",
     nodeEnv: "test", ...env
-  }, fail, provider });
+  }, fail, provider, db });
   return handlers;
 }
 
@@ -89,4 +90,74 @@ test("provider failure is sanitized at the route boundary", async () => {
   }, res);
   assert.equal(res.statusCode, 502);
   assert.equal(res.body.error.includes("private endpoint token"), false);
+});
+
+
+test("ticket draft reads only a tenant-scoped ticket and never writes or sends it", async () => {
+  const calls = [];
+  const ticket = { id: "ticket-1", subject: "Internet slow", description: "Connection drops every evening.", priority: "high", status: "open" };
+  const db = {
+    prepare(sql) {
+      calls.push(sql);
+      return { get(id, tenantId) {
+        calls.push({ id, tenantId });
+        return ticket;
+      } };
+    }
+  };
+  let prompt;
+  const provider = { name: "ollama", model: "test-model", async chat(messages, options) {
+    prompt = { messages, options };
+    return { answer: "We are sorry you are experiencing this. Could you share when it started?", model: "test-model", provider: "ollama" };
+  } };
+  const handlers = setup({ provider, db });
+  const res = response();
+  await handlers.get("POST /api/v1/tickets/:id/ai-draft")({
+    user: user("ticket-agent-1"), params: { id: "ticket-1" }
+  }, res);
+
+  assert.equal(res.body.success, true);
+  assert.equal(res.body.data.ticketId, "ticket-1");
+  assert.equal(res.body.sent, false);
+  assert.equal(res.body.ticketUpdated, false);
+  assert.equal(calls[0].includes("tenant_id=?"), true);
+  assert.deepEqual(calls[1], { id: "ticket-1", tenantId: "tenant-test" });
+  assert.equal(calls.length, 2);
+  assert.match(prompt.messages[0].content, /Connection drops every evening/);
+  assert.match(prompt.options.system, /untrusted data/);
+  assert.match(prompt.options.system, /Return only a draft reply/);
+});
+
+test("ticket draft returns not found when the ticket is outside the authenticated tenant", async () => {
+  const db = { prepare(sql) {
+    assert.match(sql, /WHERE id=\\? AND tenant_id=\\?/);
+    return { get() { return null; } };
+  } };
+  let called = false;
+  const provider = { async chat() { called = true; return { answer: "Should not run" }; } };
+  const handlers = setup({ provider, db });
+  const res = response();
+  await handlers.get("POST /api/v1/tickets/:id/ai-draft")({
+    user: user("ticket-agent-2"), params: { id: "foreign-ticket" }
+  }, res);
+  assert.equal(res.statusCode, 404);
+  assert.equal(called, false);
+});
+
+test("ticket draft stays disabled without a configured self-hosted provider", async () => {
+  let queried = false;
+  const db = { prepare() { queried = true; throw new Error("must not query"); } };
+  const handlers = setup({ db });
+  const res = response();
+  await handlers.get("POST /api/v1/tickets/:id/ai-draft")({
+    user: user("ticket-agent-disabled"), params: { id: "ticket-1" }
+  }, res);
+  assert.equal(res.statusCode, 503);
+  assert.equal(queried, false);
+});
+
+test("AI ticket draft permission is tickets.read, not ticket management or generic AI access", () => {
+  assert.equal(permissionFor("/api/v1/tickets/ticket-1/ai-draft", "POST"), "tickets.read");
+  assert.equal(permissionFor("/api/v1/tickets", "POST"), "tickets.manage");
+  assert.equal(permissionFor("/api/v1/ai/chat", "POST"), "ai.chat");
 });
