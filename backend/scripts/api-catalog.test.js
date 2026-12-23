@@ -17,6 +17,8 @@ test("catalog combines both upstream directories without executing providers", (
     item.sourceId === "scraping-apis-for-devs" && item.id === "ai-apis-173"
   ));
   assert.ok(result.categories.some(item => item.id === "mcp-servers-apis-28"));
+  const featured = result.categories.find(item => item.label === "Featured");
+  assert.equal(featured.url, "https://github.com/cporter202/API-mega-list/tree/main/00-featured-apis");
   for (const item of result.categories) {
     assert.match(item.url, /^https:\/\/github\.com\/cporter202\//);
   }
