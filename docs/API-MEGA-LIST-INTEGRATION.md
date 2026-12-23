@@ -81,3 +81,22 @@ A provider is eligible for explicit activation only after all of these are suppl
 Directory entries are never automatically imported as executable providers. Ineligible records expose no outbound host allowlist. The registry currently contains zero providers, because no specific provider has yet passed independent pricing, licensing and security review.
 
 Focused tests cover default-deny behavior, explicit enablement, URL validation, wildcard rejection, exact-host allowlists, and self-hosted evidence. This phase adds no route, database schema, secret, outbound HTTP client or production behavior.
+
+
+## Provider assessment — Activepieces Community Edition
+
+Reviewed against official vendor documentation on 23 December 2026:
+
+- Community Edition core is MIT-licensed; enterprise code under `packages/ee/` is separately commercially licensed. Preserve MIT notices and exclude enterprise-only code/features from any NEXUS integration.
+- Official self-hosting uses Docker Compose with PostgreSQL and Redis. The vendor's documented minimum is 2 vCPU and 4 GB RAM; actual storage, backups, monitoring and operations are additional infrastructure responsibilities.
+- Community Edition is not the same as the hosted Free plan. The self-hosted Community Edition has no per-run credit meter according to the vendor's current documentation; hosted Free is separately quota-limited and overages can incur charges.
+- The NEXUS cloud machine's available RAM/CPU and persistent storage have not been established. Therefore Activepieces is an assessed candidate only: no install, deployment, credentials, webhooks, customer data or production connection has been configured.
+- Before any deployment, confirm machine capacity and persistent volumes, pin a reviewed release, review the deployment compose file and image provenance, set generated secrets outside source control, restrict the UI to administrators, and keep all ISP/customer data out of test flows.
+
+Official references:
+- License: https://www.activepieces.com/docs/about/license
+- Self-host install and requirements: https://www.activepieces.com/docs/install/options/docker-compose
+- Install options: https://www.activepieces.com/docs/install/overview
+- Pricing / edition boundary: https://www.activepieces.com/pricing
+
+The provider registry hostname-validation regex was corrected and its tests now cover valid multi-label hostnames, case normalization, duplicates, malformed hostnames, wildcards, localhost and IP literals. This does not authorize a network client or change the intentionally empty provider registry.
