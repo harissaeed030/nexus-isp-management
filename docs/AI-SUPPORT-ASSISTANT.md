@@ -51,3 +51,7 @@ curl -X POST "https://YOUR_NEXUS_API/api/v1/tickets/TICKET_ID/ai-draft" \
 ```
 
 A successful response includes `data.draft`, `sent: false` and `ticketUpdated: false`. A human agent remains responsible for reviewing and sending the draft. If the provider is disabled, the endpoint returns HTTP 503 without reading the ticket.
+
+## Staff interface
+
+The Support Tickets screen adds an **AI draft** action beside each ticket. It calls the endpoint above, displays the returned text in a review dialog, and offers a copy action. The interface does not submit or send the generated text and does not change the ticket status.
