@@ -73,7 +73,7 @@ Added a default-deny provider registry contract in `backend/src/services/provide
 A provider is eligible for explicit activation only after all of these are supplied and verified:
 
 - HTTPS official and documentation URLs, with no embedded credentials.
-- Exact outbound HTTPS hostnames (no wildcard host entries).
+- Exact public outbound HTTPS hostnames (no wildcard, IP literal, malformed hostname, numeric TLD, or reserved local/test suffix such as `.localhost`, `.local`, `.internal`, `.test`, `.invalid`, `.example` or `.home.arpa`).
 - Reviewed license evidence.
 - Evidence for either a usable free tier or a self-hosted deployment.
 - An explicit `enabled: true` setting; passing verification alone never enables a provider.
