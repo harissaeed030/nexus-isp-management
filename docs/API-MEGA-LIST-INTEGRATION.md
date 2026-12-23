@@ -64,3 +64,20 @@ The GitHub Actions checks on the feature pull request remain the authoritative C
 ## Next phase
 
 Select and verify specific free/self-hosted providers from AI, MCP, automation, notifications and developer-tool categories. Implement one adapter at a time behind explicit feature flags, with mock-based tests first and staging-only live tests second.
+
+
+## Phase B — provider admission controls
+
+Added a default-deny provider registry contract in `backend/src/services/provider-registry.js`. It does not execute network requests and starts with an intentionally empty registry.
+
+A provider is eligible for explicit activation only after all of these are supplied and verified:
+
+- HTTPS official and documentation URLs, with no embedded credentials.
+- Exact outbound HTTPS hostnames (no wildcard host entries).
+- Reviewed license evidence.
+- Evidence for either a usable free tier or a self-hosted deployment.
+- An explicit `enabled: true` setting; passing verification alone never enables a provider.
+
+Directory entries are never automatically imported as executable providers. Ineligible records expose no outbound host allowlist. The registry currently contains zero providers, because no specific provider has yet passed independent pricing, licensing and security review.
+
+Focused tests cover default-deny behavior, explicit enablement, URL validation, wildcard rejection, exact-host allowlists, and self-hosted evidence. This phase adds no route, database schema, secret, outbound HTTP client or production behavior.
