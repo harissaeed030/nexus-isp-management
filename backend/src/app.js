@@ -17,6 +17,7 @@ import { registerFinancialRoutes } from "./routes/financial.routes.js";
 import { registerBusinessRoutes } from "./routes/business.routes.js";
 import { registerExportRoutes } from "./routes/exports.routes.js";
 import { registerAiRoutes } from "./routes/ai.routes.js";
+import { registerIntegrationsRoutes } from "./routes/integrations.routes.js";
 import { hasPermission, permissionFor } from "./lib/permissions.js";
 import { withTransaction } from "./lib/transactions.js";
 const app=express();app.disable("x-powered-by");app.use(helmet());
@@ -34,7 +35,7 @@ function auth(req,res,next){
   if(!raw)return fail(res,401,"Authentication required.");
   const u=db.prepare("SELECT u.*,s.token_hash FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.status='active'").get(hashToken(raw),new Date().toISOString());
   if(!u)return fail(res,401,"Session expired or invalid.");
-  const selfRoute=req.path==="/api/v1/auth/me"||req.path==="/api/v1/auth/logout";
+  const selfRoute=req.path==="/api/v1/auth/me"||req.path==="/api/v1/auth/logout"||(req.method==="GET"&&req.path==="/api/v1/integrations/catalog");
   const staffAdminRoute=req.path==="/api/v1/staff"||req.path.startsWith("/api/v1/staff/");
   if(!selfRoute&&!staffAdminRoute){
     const permission=permissionFor(req.path,req.method);
@@ -61,6 +62,7 @@ registerFinancialRoutes(app,{db,auth,id,audit,fail});
 registerBusinessRoutes(app,{db,auth,id,audit,fail});
 registerExportRoutes(app,{db,auth,fail});
 registerAiRoutes(app,{auth,env,fail});
+registerIntegrationsRoutes(app,{auth,fail});
 app.get("/api/v1/packages",auth,(q,r)=>r.json({success:true,data:db.prepare("SELECT * FROM packages WHERE tenant_id=? ORDER BY created_at DESC").all(q.user.tenant_id)}));
 app.post("/api/v1/packages",auth,(q,r)=>{const b=q.body||{},d=Number(b.speedDownMbps),u=Number(b.speedUpMbps),p=Number(b.monthlyPricePkr);if(!required(b.name)||!Number.isInteger(d)||d<1||!Number.isInteger(u)||u<1||!Number.isInteger(p)||p<0)return fail(r,400,"Valid package name, speeds and price are required.");const pid=id();db.prepare("INSERT INTO packages(id,tenant_id,name,speed_down_mbps,speed_up_mbps,monthly_price_pkr) VALUES(?,?,?,?,?,?)").run(pid,q.user.tenant_id,b.name.trim(),d,u,p);audit(q.user,"create","package",pid);r.status(201).json({success:true,data:db.prepare("SELECT * FROM packages WHERE id=?").get(pid)});});app.patch("/api/v1/packages/:id",auth,(q,r)=>{const tenant=q.user.tenant_id,current=db.prepare("SELECT * FROM packages WHERE id=? AND tenant_id=?").get(q.params.id,tenant);if(!current)return fail(r,404,"Package not found.");const b=q.body||{},name=b.name===undefined?current.name:String(b.name).trim(),down=b.speedDownMbps===undefined?current.speed_down_mbps:Number(b.speedDownMbps),up=b.speedUpMbps===undefined?current.speed_up_mbps:Number(b.speedUpMbps),price=b.monthlyPricePkr===undefined?current.monthly_price_pkr:Number(b.monthlyPricePkr),status=b.status===undefined?current.status:b.status;if(!name||name.length>120||!Number.isSafeInteger(down)||down<1||!Number.isSafeInteger(up)||up<1||!Number.isSafeInteger(price)||price<0||!["active","inactive"].includes(status))return fail(r,400,"Valid package name, speeds, price and status are required.");db.prepare("UPDATE packages SET name=?,speed_down_mbps=?,speed_up_mbps=?,monthly_price_pkr=?,status=? WHERE id=? AND tenant_id=?").run(name,down,up,price,status,current.id,tenant);audit(q.user,"update","package",current.id);r.json({success:true,data:db.prepare("SELECT * FROM packages WHERE id=? AND tenant_id=?").get(current.id,tenant)});});
 app.get("/api/v1/invoices",auth,(q,r)=>r.json({success:true,data:db.prepare("SELECT i.*,c.full_name customer_name FROM invoices i JOIN customers c ON c.id=i.customer_id WHERE i.tenant_id=? ORDER BY i.created_at DESC").all(q.user.tenant_id)}));
