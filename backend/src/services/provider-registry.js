@@ -21,7 +21,7 @@ export function evaluateProvider(provider = {}) {
   if (!isHttpsUrl(provider.docsUrl)) reasons.push("An HTTPS documentation URL without embedded credentials is required.");
 
   const hosts = Array.isArray(provider.outboundHosts) ? provider.outboundHosts : [];
-  if (!hosts.length || hosts.some(host => typeof host !== "string" || !HOST_PATTERN.test(host) || host.includes("*") || isIP(host))) {
+  if (!hosts.length || hosts.some(host => typeof host !== "string" || host.includes("*") || !isPublicHostname(host))) {
     reasons.push("Explicit exact outbound HTTPS hostnames are required; wildcards are not allowed.");
   }
 
