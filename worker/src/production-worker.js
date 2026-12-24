@@ -256,10 +256,11 @@ if(m==='OPTIONS')return withCors(new Response(null,{status:204}),request,env);
 if(path.startsWith('/api/')&&!_migrated){await runMigrations(env);_migrated=true}
 if(path==='/api/health'){let st='ok';try{const r=await env.DB.prepare('SELECT 1 AS ok').first();st=r?.ok===1?'ok':'bad'}catch{st='err'}return withCors(json({status:st==='ok'?'healthy':'degraded',database:st},st==='ok'?200:503),request,env)}
 if(path.startsWith('/api/'))return withCors(await handleApi(request,env,url,path,m,extraRoute),request,env);
-return new Response(FRONTEND_HTML,{headers:{'Content-Type':'text/html;charset=utf-8'}})}};
+return new Response(FRONTEND_HTML,{headers:{'Content-Type':'text/html;charset=utf-8'}})}}}
+export default createWorker();
 
 // NEXUS_OPENAI_CHAT_V1
- async function nexusOpenAIChat(request,env,orgId,userId,ip){
+ export async function nexusOpenAIChat(request,env,orgId,userId,ip){
  if(!env.OPENAI_API_KEY)return json({error:'OpenAI is not configured on this Worker'},503);
  const length=Number(request.headers.get('content-length')||0);if(length>16000)return json({error:'Request is too large'},413);
  const body=await parseBody(request),messages=body?.messages;
@@ -287,8 +288,7 @@ return new Response(FRONTEND_HTML,{headers:{'Content-Type':'text/html;charset=ut
   if(!answer)return json({error:'OpenAI returned an empty response. Please try again.'},502);
   return json({success:true,answer,model});
  }catch(error){const timedOut=error?.name==='TimeoutError'||error?.name==='AbortError';console.error('NEXUS_OPENAI_CHAT_NETWORK_FAILED',{timedOut});return json({error:timedOut?'OpenAI took too long to respond':'Could not connect to OpenAI from the Worker'},502)}
-}}
-export default createWorker();
+}
 async function handleApi(request,env,url,path,m,extraRoute){if(path.startsWith('/api/customer-portal/')){path='/api/portal'+path.slice('/api/customer-portal'.length);if(path==='/api/portal/login')path='/api/portal/auth/login';if(path==='/api/portal/logout')path='/api/portal/auth/logout';if(path==='/api/portal/complaints')path='/api/portal/tickets';}const ip=request.headers.get('CF-Connecting-IP')||'unknown';try{
 if(path==='/api/auth/password-reset/request'&&m==='POST')return await requestPasswordReset(request,env,ip);
 if(path==='/api/auth/reset-password'&&m==='POST')return await consumePasswordReset(request,env,ip);
