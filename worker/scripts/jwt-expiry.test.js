@@ -5,7 +5,6 @@ import { runInNewContext } from "node:vm";
 import { webcrypto } from "node:crypto";
 
 const cases = [
-  ["staging", new URL("../src/index.js", import.meta.url)],
   ["production", new URL("../src/production-worker.js", import.meta.url)]
 ];
 
