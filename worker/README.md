@@ -103,7 +103,7 @@ Production Worker version `7f85ed27-e3bc-47bd-9ebc-24a6a0e04dfb` was deployed at
 
 - Every invocation must carry an explicit tenant context.
 - Providers must be explicitly enabled and declare exact public HTTPS hostnames.
-- URL credentials, fragments, non-HTTPS URLs, unlisted hosts, local/test suffixes, unsafe headers and unsupported methods are rejected.
+- URL credentials, fragments, non-HTTPS URLs, non-443 ports, unlisted hosts, local/test suffixes, unsafe headers and unsupported methods are rejected.
 - Only GET/POST are accepted; POST bodies are capped at 64 KiB.
 - Descriptors require redirect rejection and cap the proposed timeout at 10 seconds.
 - No live transport or provider is wired. A future transport must additionally enforce DNS/IP egress policy, bounded response reads, secret injection/redaction, retries and audit policy before activation.
