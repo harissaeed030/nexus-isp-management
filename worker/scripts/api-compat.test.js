@@ -150,7 +150,8 @@ test("password verification rejects unsalted/plaintext credentials and uses fixe
   const { readFile } = await import("node:fs/promises");
   const indexSource = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
   const productionSource = await readFile(new URL("../src/production-worker.js", import.meta.url), "utf8");
-  for (const source of [indexSource, productionSource]) {
+  assert.match(indexSource, /from "\.\/production-worker\.js"/);
+  for (const source of [productionSource]) {
     assert.doesNotMatch(source, /if\(!salt\)return pw===h/);
     assert.match(source, /safeHashEqual\(hash,h\.toLowerCase\(\)\)/);
   }
@@ -173,18 +174,16 @@ test("allows the exact Android WebView localhost origin without allowing arbitra
 });
 
 
-test("staging Worker mirrors production modules while keeping E2E cleanup staging-only", async () => {
-  const { readFile } = await import("node:fs/promises");
-  const stagingSource = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
-  const productionSource = await readFile(new URL("../src/production-worker.js", import.meta.url), "utf8");
-
-  for (const feature of ["payment_promises", "credential_password_cipher", "tr069_devices", "refunds"]) {
-    assert.ok(stagingSource.includes(feature), `staging Worker missing production feature: ${feature}`);
-    assert.ok(productionSource.includes(feature), `production Worker missing feature: ${feature}`);
-  }
-  assert.ok(stagingSource.includes("/api/e2e/tenant"));
-  assert.ok(stagingSource.includes("nexus-saas-api-staging.harissaeed030.workers.dev"));
-  assert.ok(!productionSource.includes("/api/e2e/tenant"));
+test("staging reuses the production Worker and guards E2E cleanup", async () => {
+  const { e2eCleanup } = await import("../src/index.js");
+  const json = (body, status = 200) => ({ body, status });
+  const host = "nexus-saas-api-staging.harissaeed030.workers.dev";
+  const call = (over) => e2eCleanup({ env: { ENVIRONMENT: "staging" }, url: { hostname: host }, path: "/api/e2e/tenant", m: "DELETE", role: "admin", json, ...over });
+  assert.equal(await call({ path: "/api/customers" }), null);
+  assert.equal(await call({ m: "GET" }), null);
+  assert.equal((await call({ env: { ENVIRONMENT: "production" } })).status, 404);
+  assert.equal((await call({ url: { hostname: "nexus-saas-api.harissaeed030.workers.dev" } })).status, 404);
+  assert.equal((await call({})).status, 403);
 });
 
 
@@ -194,7 +193,8 @@ test("password recovery routes are wired in staging and production and exposed b
   const production = await readFile(new URL("../src/production-worker.js", import.meta.url), "utf8");
   const dashboard = await readFile(new URL("../../assets/js/app.js", import.meta.url), "utf8");
   const service = await readFile(new URL("../src/password-reset.js", import.meta.url), "utf8");
-  for (const source of [staging, production]) {
+  assert.match(staging, /from "\.\/production-worker\.js"/);
+  for (const source of [production]) {
     assert.match(source, /from "\.\/password-reset\.js"/);
     assert.match(source, /path==='\/api\/auth\/password-reset\/request'&&m==='POST'/);
     assert.match(source, /path==='\/api\/auth\/reset-password'&&m==='POST'/);
