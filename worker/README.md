@@ -33,11 +33,13 @@ The RouterOS and HSGQ adapters must be treated according to their documented cap
 ## NEXUS AI assistant
 
 - Authenticated endpoint: `POST /api/ai/chat`.
-- Uses the OpenAI Responses API with `gpt-6-luna`; the API key is read only from the Worker secret `OPENAI_API_KEY`.
-- Chat history is limited to 12 alternating messages and 10,000 total characters. The checked-in production Worker source reserves a maximum of 5 AI attempts per user per organization in a rolling one-minute window using one atomic D1 `INSERT ... SELECT` statement, so failed upstream attempts count and concurrent Worker isolates share the limit. This source change is committed but is not yet deployed to the live Worker; the currently deployed `nexus-saas-api` has its separate in-memory 10/minute guard.
-- The browser never receives the OpenAI API key. The assistant does not access or mutate customer, billing, router or ONU records.
-- Never add API key values to Git, Wrangler configuration, logs, or frontend code.
-
+- The hosted Worker uses Cloudflare Workers AI through the `AI` binding and model `@cf/google/gemma-4-26b-a4b-it`; no OpenAI API key is needed for this provider.
+- AI is **disabled by default** in both staging and production via `NEXUS_AI_PROVIDER = "disabled"`. To opt in for a chosen environment, set `NEXUS_AI_PROVIDER = "workers-ai"` in that environment's vars and retain the `[ai] binding = "AI"` configuration. This code change does not enable AI or deploy either Worker.
+- Cloudflare documents a free allocation of 10,000 Neurons per day. On Workers Free, requests stop when the free daily allocation is exhausted. On Workers Paid, usage above the free allocation is billable. Confirm the account plan and set account-level spending controls before enabling; this repository cannot guarantee $0 on a Paid account.
+- The model call is bounded, non-streaming, rejects busy capacity, and is protected by an atomic D1 limit of 5 attempts per user per rolling minute. Provider failures are sanitized.
+- Only owner/admin users can call the route. The assistant cannot access or mutate customer, billing, router or ONU records.
+- The previous OpenAI implementation is no longer an implicit fallback. No paid provider is called when the Workers AI binding/provider flag is missing or disabled.
+- Never add API key values, tokens, customer data, or private account details to Git, Wrangler variables, logs, or frontend code.
 
 ## Hosted owner/staff password recovery
 
