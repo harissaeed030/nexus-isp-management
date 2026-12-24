@@ -7,8 +7,8 @@ function sentence(words){return Buffer.concat([...words.map(word),Buffer.from([0
 class RouterSocket {
  // One set of listeners for the socket's whole life, so an error on an idle connection
  // is recorded instead of crashing the process. Timers exist only while a read is waiting.
- constructor(socket,timeout){
-  this.socket=socket;this.timeout=timeout;this.buffer=Buffer.alloc(0);this.failure=null;this.waiter=null;
+ constructor(socket,timeout,commandTimeout){
+  this.commandTimeout=commandTimeout;this.socket=socket;this.timeout=timeout;this.buffer=Buffer.alloc(0);this.failure=null;this.waiter=null;
   socket.on("data",chunk=>{this.buffer=Buffer.concat([this.buffer,chunk]);this.waiter?.();});
   socket.on("error",error=>this.fail(error));
   socket.on("end",()=>this.fail(new Error("Router closed connection")));
@@ -31,6 +31,8 @@ class RouterSocket {
   if(this.failure)throw this.failure;
   await this.write(words);
   const rows=[];let trap=null;
+  // The per-read timer restarts on every chunk, so cap the whole command as well.
+  const deadline=setTimeout(()=>this.fail(new Error("Router command deadline exceeded")),this.commandTimeout);
   try{
    while(true){
     const s=await this.readSentence();
@@ -42,12 +44,13 @@ class RouterSocket {
     else if(s[0]==="!done"){if(trap)throw trap;return rows;}
    }
   }catch(error){throw trap||error;}
+  finally{clearTimeout(deadline);}
  }
  close(){this.fail(new Error("Router connection closed"));}
 }
 export class MikroTikApi {
- constructor({host,port=8729,username,password,timeout=8000,tlsOptions={},secure=port!==8728}){this.config={host,port,username,password,timeout,tlsOptions,secure};}
- async connect(){this.close();const c=this.config,socket=!c.secure?net.connect({host:c.host,port:c.port}):tls.connect({host:c.host,port:c.port,servername:net.isIP(c.host)?undefined:c.host,...c.tlsOptions});const eventName=c.secure?"secureConnect":"connect";await new Promise((resolve,reject)=>{const cleanup=()=>{clearTimeout(timer);socket.off(eventName,onConnect);socket.off("error",onError);};const onConnect=()=>{cleanup();resolve();};const onError=error=>{cleanup();reject(error);};const timer=setTimeout(()=>{cleanup();socket.destroy();reject(new Error("Router connection timed out"));},c.timeout);socket.once(eventName,onConnect);socket.once("error",onError);});this.client=new RouterSocket(socket,c.timeout);try{await this.client.command(["/login","=name="+c.username,"=password="+c.password]);return this;}catch(error){this.close();throw error;}}
+ constructor({host,port=8729,username,password,timeout=8000,tlsOptions={},secure=port!==8728,commandTimeout=30000}){this.config={host,port,username,password,timeout,tlsOptions,secure,commandTimeout};}
+ async connect(){this.close();const c=this.config,socket=!c.secure?net.connect({host:c.host,port:c.port}):tls.connect({host:c.host,port:c.port,servername:net.isIP(c.host)?undefined:c.host,...c.tlsOptions});const eventName=c.secure?"secureConnect":"connect";await new Promise((resolve,reject)=>{const cleanup=()=>{clearTimeout(timer);socket.off(eventName,onConnect);socket.off("error",onError);};const onConnect=()=>{cleanup();resolve();};const onError=error=>{cleanup();reject(error);};const timer=setTimeout(()=>{cleanup();socket.destroy();reject(new Error("Router connection timed out"));},c.timeout);socket.once(eventName,onConnect);socket.once("error",onError);});this.client=new RouterSocket(socket,c.timeout,c.commandTimeout);try{await this.client.command(["/login","=name="+c.username,"=password="+c.password]);return this;}catch(error){this.close();throw error;}}
  async command(path,params={}){if(!this.client)throw new Error("Router is not connected");const words=[path,...Object.entries(params).map(([k,v])=>"="+k+"="+String(v))];return this.client.command(words);}
  async test(){if(!this.client)await this.connect();const rows=await this.command("/system/resource/print");return {identity:(await this.command("/system/identity/print"))[0]?.name||"MikroTik",version:rows[0]?.version||"unknown",board:rows[0]?.board_name||"unknown"};}
  close(){this.client?.close();this.client=null;}

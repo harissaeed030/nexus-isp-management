@@ -87,3 +87,16 @@ test("a dropped connection is propagated",async t=>{
  await router.api.connect();
  await assert.rejects(router.api.command("/x"),/closed connection/i);
 });
+test("a slow trickle of bytes cannot outlast the whole-command deadline",async t=>{
+ let drip;t.after(()=>clearInterval(drip));
+ const router=await fakeRouter(t,(n,socket)=>{
+  if(n===1)return[["!done"]];
+  socket.write(Buffer.from([100]));drip=setInterval(()=>{if(!socket.destroyed)socket.write("x");},15);
+ });
+ const api=new MikroTikApi({host:"127.0.0.1",port:router.port,username:"t",password:"t",timeout:60,commandTimeout:200,secure:false});
+ t.after(()=>api.close());
+ await api.connect();
+ await assert.rejects(api.command("/x"),/deadline exceeded/i);
+ clearInterval(drip);
+ assert.equal(await router.closed(),true);
+});
