@@ -25,6 +25,8 @@ jobs:
         run: npm install
       - name: Verify Cloudflare Worker JWT expiry behavior
         run: node --test worker/scripts/jwt-expiry.test.js
+      - name: Verify disabled-by-default integration request contract
+        run: node --test worker/scripts/integration-contract.test.js
       - name: Verify backend and dashboard
         working-directory: backend
         run: npm run verify
