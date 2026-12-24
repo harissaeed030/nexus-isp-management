@@ -52,6 +52,7 @@ test("rejects HTTP, URL credentials, fragments and local hostnames", () => {
     "http://api.example.com/",
     "https://user:pass@api.example.com/",
     "https://api.example.com/#token",
+    "https://api.example.com:8443/",
     "https://api.localhost/"
   ]) {
     assert.throws(() => prepareIntegrationRequest({ ...valid, request: { url } }));
