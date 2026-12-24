@@ -26,7 +26,7 @@ The RouterOS and HSGQ adapters must be treated according to their documented cap
 
 - Production D1 binding: `DB` -> `nexus-saas-db`
 - Staging D1 binding: `DB` -> `nexus-saas-staging-db`
-- Secret bindings: `JWT_SECRET`, `ALLOWED_ORIGINS`, `TURNSTILE_SECRET_KEY`, `OPENAI_API_KEY` (server-side only)
+- Secret bindings: `JWT_SECRET`, `ALLOWED_ORIGINS`, `TURNSTILE_SECRET_KEY` (server-side only)
 - Never put secret values in source files, Wrangler vars, frontend code or GitHub commits.
 
 
