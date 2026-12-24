@@ -422,7 +422,7 @@ if(path==='/api/profile/password'&&m==='PUT')return await chgPw(request,env,auth
 if(path==='/api/company'&&m==='GET')return await getCo(env,orgId);
 if(path==='/api/company'&&m==='PUT')return await updCo(request,env,orgId,userId,ip);
 if(path.startsWith('/api/network/devices/'))return json({error:'Hosted D1 currently supports router inventory and encrypted credential storage only. Live RouterOS/PPPoE operations require the separate network connector.'},501);
-return json({error:'Not Found',path},404)}catch(e){return json({error:'Server Error',message:e.message},500)}}
+return json({error:'Not Found',path},404)}catch(e){console.error('NEXUS_API_UNHANDLED_ERROR',{path,method:m,errorType:(e&&typeof e.name==='string')?e.name:'UnknownError'});return json({error:'Server Error'},500)}}
 
 
 async function portalLogin(r,env,ip){
