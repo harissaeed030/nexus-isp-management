@@ -1,4 +1,4 @@
-const HOST_PATTERN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+$/i;
+const HOST_PATTERN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+$/i;
 const RESERVED_SUFFIXES = [".localhost", ".local", ".localdomain", ".internal", ".test", ".invalid", ".example", ".home.arpa"];
 const ALLOWED_METHODS = new Set(["GET", "POST"]);
 const ALLOWED_HEADERS = new Set(["accept", "content-type", "x-request-id"]);
@@ -11,7 +11,7 @@ function isPublicHostname(host) {
   const labels = normalized.split(".");
   const tld = labels.at(-1);
   const validTld = /^[a-z]{2,63}$/.test(tld) || /^xn--[a-z0-9-]{2,59}$/.test(tld);
-  const ipv4Like = labels.length === 4 && labels.every(label => /^\\d+$/.test(label));
+  const ipv4Like = labels.length === 4 && labels.every(label => /^\d+$/.test(label));
   return validTld && !ipv4Like && !RESERVED_SUFFIXES.some(suffix => normalized.endsWith(suffix));
 }
 
@@ -59,7 +59,7 @@ export function prepareIntegrationRequest({ tenantId, provider, request } = {}) 
   const headers = {};
   for (const [name, value] of Object.entries(request.headers || {})) {
     const key = name.toLowerCase();
-    if (!ALLOWED_HEADERS.has(key) || typeof value !== "string" || value.length > 2048 || /[\\r\\n]/.test(value)) {
+    if (!ALLOWED_HEADERS.has(key) || typeof value !== "string" || value.length > 2048 || /[\r\n]/.test(value)) {
       fail("Request contains an unsupported or invalid header.");
     }
     headers[key] = value;
