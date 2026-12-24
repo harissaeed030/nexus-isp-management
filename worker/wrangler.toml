@@ -1,6 +1,6 @@
 name = "nexus-saas-api-staging"
 main = "src/index.js"
-compatibility_date = "2026-11-02"
+compatibility_date = "2026-11-12"
 
 [vars]
 ENVIRONMENT = "staging"

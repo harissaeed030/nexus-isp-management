@@ -251,15 +251,16 @@ export function normalizeApiMethod(path,method){
  return verb;
 }
 let _migrated=false;
-export default{async scheduled(controller,env,ctx){ctx.waitUntil(runScheduledBilling(controller,env).catch(e=>console.error('NEXUS_SCHEDULED_BILLING_FAILED',{errorType:safeErrorType(e)})))},async fetch(request,env){const url=new URL(request.url);const path=normalizeApiPath(url.pathname);const m=normalizeApiMethod(path,request.method);
+export function createWorker(extraRoute){return{async scheduled(controller,env,ctx){ctx.waitUntil(runScheduledBilling(controller,env).catch(e=>console.error('NEXUS_SCHEDULED_BILLING_FAILED',{errorType:safeErrorType(e)})))},async fetch(request,env){const url=new URL(request.url);const path=normalizeApiPath(url.pathname);const m=normalizeApiMethod(path,request.method);
 if(m==='OPTIONS')return withCors(new Response(null,{status:204}),request,env);
 if(path.startsWith('/api/')&&!_migrated){await runMigrations(env);_migrated=true}
 if(path==='/api/health'){let st='ok';try{const r=await env.DB.prepare('SELECT 1 AS ok').first();st=r?.ok===1?'ok':'bad'}catch{st='err'}return withCors(json({status:st==='ok'?'healthy':'degraded',database:st},st==='ok'?200:503),request,env)}
-if(path.startsWith('/api/'))return withCors(await handleApi(request,env,url,path,m),request,env);
-return new Response(FRONTEND_HTML,{headers:{'Content-Type':'text/html;charset=utf-8'}})}};
+if(path.startsWith('/api/'))return withCors(await handleApi(request,env,url,path,m,extraRoute),request,env);
+return new Response(FRONTEND_HTML,{headers:{'Content-Type':'text/html;charset=utf-8'}})}}}
+export default createWorker();
 
 // NEXUS_OPENAI_CHAT_V1
- async function nexusOpenAIChat(request,env,orgId,userId,ip){
+ export async function nexusOpenAIChat(request,env,orgId,userId,ip){
  if(!env.OPENAI_API_KEY)return json({error:'OpenAI is not configured on this Worker'},503);
  const length=Number(request.headers.get('content-length')||0);if(length>16000)return json({error:'Request is too large'},413);
  const body=await parseBody(request),messages=body?.messages;
@@ -288,8 +289,7 @@ return new Response(FRONTEND_HTML,{headers:{'Content-Type':'text/html;charset=ut
   return json({success:true,answer,model});
  }catch(error){const timedOut=error?.name==='TimeoutError'||error?.name==='AbortError';console.error('NEXUS_OPENAI_CHAT_NETWORK_FAILED',{timedOut});return json({error:timedOut?'OpenAI took too long to respond':'Could not connect to OpenAI from the Worker'},502)}
 }
-
-async function handleApi(request,env,url,path,m){if(path.startsWith('/api/customer-portal/')){path='/api/portal'+path.slice('/api/customer-portal'.length);if(path==='/api/portal/login')path='/api/portal/auth/login';if(path==='/api/portal/logout')path='/api/portal/auth/logout';if(path==='/api/portal/complaints')path='/api/portal/tickets';}const ip=request.headers.get('CF-Connecting-IP')||'unknown';try{
+async function handleApi(request,env,url,path,m,extraRoute){if(path.startsWith('/api/customer-portal/')){path='/api/portal'+path.slice('/api/customer-portal'.length);if(path==='/api/portal/login')path='/api/portal/auth/login';if(path==='/api/portal/logout')path='/api/portal/auth/logout';if(path==='/api/portal/complaints')path='/api/portal/tickets';}const ip=request.headers.get('CF-Connecting-IP')||'unknown';try{
 if(path==='/api/auth/password-reset/request'&&m==='POST')return await requestPasswordReset(request,env,ip);
 if(path==='/api/auth/reset-password'&&m==='POST')return await consumePasswordReset(request,env,ip);
 if(path==='/api/auth/register'&&m==='POST')return await authReg(request,env,ip);
@@ -299,7 +299,8 @@ const auth=await getAuth(request,env);if(!auth)return json({error:'Authenticatio
 if(auth.principalType==='customer')return await handlePortalApi(request,env,url,path,m,auth,ip);
 const{orgId,userId}=auth;const currentUser=await env.DB.prepare('SELECT role,status,token_version FROM users WHERE id=? AND organization_id=?').bind(userId,orgId).first();if(!currentUser||currentUser.status==='disabled')return json({error:'Account is inactive or no longer exists'},401);if(Number(auth.tokenVersion||0)!==Number(currentUser.token_version||0))return json({error:'Session expired. Please sign in again.'},401);const role=currentUser.role;
 if(path==='/api/ai/chat'&&m==='POST'){if(!['owner','admin'].includes(role))return json({error:'Only owner or admin can use the AI assistant'},403);return await nexusOpenAIChat(request,env,orgId,userId,ip)}
-// Staging-only E2E teardown. This route is unreachable on production hostnames.
+// Lets the staging entry point add its test-only route. Production passes nothing.
+if(extraRoute){const extra=await extraRoute({request,env,url,path,m,role,orgId,json,parseBody});if(extra)return extra}
 if(!await roleAllowedWithOverrides(env,orgId,userId,role,path,m))return json({error:'Forbidden',message:'Your role does not have permission for this action'},403);
 if(path.startsWith('/api/customers/')&&path.endsWith('/portal-account')&&path.split('/').length===5&&m==='GET')return await getPortalAccount(env,path,orgId,role);
 if(path.startsWith('/api/customers/')&&path.endsWith('/portal-account')&&path.split('/').length===5&&m==='POST')return await savePortalAccount(request,env,path,orgId,userId,role,ip);
