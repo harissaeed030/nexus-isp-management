@@ -47,7 +47,25 @@ test("rejects hosts not explicitly allowlisted", () => {
   assert.throws(() => prepareIntegrationRequest({ ...valid, request: { url: "https://other.example.com/" } }), /allowlist/);
 });
 
-test("rejects HTTP, URL credentials, fragments and local hostnames", () => {
+test("rejects malformed, IP-literal and reserved outbound hostnames", () => {
+  for (const outboundHosts of [
+    ["127.0.0.1"],
+    ["192.168.1.10"],
+    ["api.123"],
+    ["*.example.com"],
+    ["api.localhost"],
+    ["api.internal"],
+    ["bad host.example"],
+    ["https://api.example.com"]
+  ]) {
+    assert.throws(() => prepareIntegrationRequest({
+      ...valid,
+      provider: { ...provider, outboundHosts }
+    }), /public outbound/);
+  }
+});
+
+test("rejects HTTP, URL credentials, fragments and non-default ports", () => {
   for (const url of [
     "http://api.example.com/",
     "https://user:pass@api.example.com/",
@@ -67,12 +85,12 @@ test("allows only GET and POST", () => {
   assert.throws(() => prepareIntegrationRequest({ ...valid, request: { ...valid.request, method: "DELETE" } }), /GET and POST/);
 });
 
-test("rejects unsafe headers and header injection", () => {
+test("rejects unsafe headers and actual CR/LF header injection", () => {
   for (const headers of [
     { host: "evil.example" },
     { cookie: "session=secret" },
     { authorization: "Bearer secret" },
-    { "x-request-id": "one\\r\\ntwo" }
+    { "x-request-id": "one\r\ntwo" }
   ]) {
     assert.throws(() => prepareIntegrationRequest({ ...valid, request: { ...valid.request, headers } }));
   }
