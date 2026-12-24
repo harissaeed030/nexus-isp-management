@@ -46,8 +46,8 @@ export function prepareIntegrationRequest({ tenantId, provider, request } = {}) 
   } catch {
     fail("A valid HTTPS request URL is required.");
   }
-  if (target.protocol !== "https:" || target.username || target.password || target.hash) {
-    fail("Only HTTPS URLs without credentials or fragments are allowed.");
+  if (target.protocol !== "https:" || (target.port && target.port !== "443") || target.username || target.password || target.hash) {
+    fail("Only HTTPS port 443 URLs without credentials or fragments are allowed.");
   }
   if (!allowedHosts.some(host => host.toLowerCase() === target.hostname.toLowerCase())) {
     fail("Outbound hostname is not in the provider allowlist.");
