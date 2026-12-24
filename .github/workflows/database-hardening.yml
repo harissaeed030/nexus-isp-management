@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - task/01-database-hardening
-      - feature/nexus-ai-phase-c-knowledge
   pull_request:
     branches:
       - main
