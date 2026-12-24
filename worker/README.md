@@ -112,4 +112,4 @@ Run the isolated contract tests from the repository root:
 
 `node --test worker/scripts/integration-contract.test.js`
 
-The contract test is included in `.github/workflows/verify.yml`. These checks do not authorize enabling a provider or sending customer data to an external service.
+The contract test is included in `.github/workflows/verify.yml`. The current staging and production Wrangler compatibility dates predate Cloudflare's `fetch_redirect_error` default; if a future transport is implemented, explicitly add the `fetch_redirect_error` compatibility flag (or safely advance the compatibility date) before using the descriptor's `redirect: error` option. This PR does not change either deployed environment's compatibility settings. These checks do not authorize enabling a provider or sending customer data to an external service.
