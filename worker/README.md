@@ -95,3 +95,21 @@ Production Worker version `7f85ed27-e3bc-47bd-9ebc-24a6a0e04dfb` was deployed at
 - Existing production D1 database `nexus-saas-db` remains bound. Worker migrations are additive/idempotent and execute on the first API request in each isolate.
 - Rollback target immediately before this release: version `ed46dad1-3775-4678-ab75-fff91ed3fada` (version 33).
 - Version preview URLs were disabled again after release verification setup.
+
+
+## External integration contract — disabled by default
+
+`worker/src/integration-contract.js` defines a pure request-descriptor contract for future third-party integrations. It does not call `fetch`, access D1, read credentials, or register any provider.
+
+- Every invocation must carry an explicit tenant context.
+- Providers must be explicitly enabled and declare exact public HTTPS hostnames.
+- URL credentials, fragments, non-HTTPS URLs, unlisted hosts, local/test suffixes, unsafe headers and unsupported methods are rejected.
+- Only GET/POST are accepted; POST bodies are capped at 64 KiB.
+- Descriptors require redirect rejection and cap the proposed timeout at 10 seconds.
+- No live transport or provider is wired. A future transport must additionally enforce DNS/IP egress policy, bounded response reads, secret injection/redaction, retries and audit policy before activation.
+
+Run the isolated contract tests from the repository root:
+
+`node --test worker/scripts/integration-contract.test.js`
+
+The contract test is included in `.github/workflows/verify.yml`. These checks do not authorize enabling a provider or sending customer data to an external service.
