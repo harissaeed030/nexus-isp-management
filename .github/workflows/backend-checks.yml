@@ -5,12 +5,12 @@ on:
     branches:
       - build/nexus-isp-core
       - feature/nexus-ai-phase-b-support-agent
-      - feature/nexus-ai-phase-b-support-agent
       - feature/nexus-ai-phase-c-knowledge
   pull_request:
     branches:
       - main
       - build/nexus-isp-core
+      - feature/nexus-ai-phase-b-support-agent
 
 jobs:
   syntax:
