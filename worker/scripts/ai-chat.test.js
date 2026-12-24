@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { nexusAiChat } from "../src/ai-chat.js";
+import { normalizeApiPath } from "../src/production-worker.js";
 
 function makeRequest(messages, headers = {}) {
   return new Request("https://nexus.example/api/ai/chat", {
@@ -105,4 +106,8 @@ test("accepts the OpenAI-compatible response shape returned by Workers AI", asyn
   const body = await payload(response);
   assert.equal(response.status, 200);
   assert.equal(body.answer, "Hello from Gemma.");
+});
+
+test("keeps the existing versioned frontend AI route mapped to the hosted Worker route", () => {
+  assert.equal(normalizeApiPath("/api/v1/ai/chat"), "/api/ai/chat");
 });
