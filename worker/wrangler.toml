@@ -4,8 +4,12 @@ compatibility_date = "2026-11-02"
 
 [vars]
 ENVIRONMENT = "staging"
+NEXUS_AI_PROVIDER = "disabled"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "nexus-saas-staging-db"
 database_id = "194f62e2-2766-48ab-be17-81248610c0cd"
+
+[ai]
+binding = "AI"
