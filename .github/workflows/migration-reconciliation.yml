@@ -21,7 +21,7 @@ permissions:
 
 jobs:
   migration-test:
-    runs-on: instabox-medium
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
