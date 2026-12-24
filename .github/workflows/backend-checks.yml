@@ -9,6 +9,7 @@ on:
     branches:
       - main
       - build/nexus-isp-core
+      - feature/nexus-ai-phase-b-support-agent
 
 jobs:
   syntax:
