@@ -4,10 +4,12 @@ on:
   push:
     branches:
       - task/01-database-hardening
+      - feature/nexus-ai-phase-c-knowledge
   pull_request:
     branches:
       - main
       - build/nexus-isp-core
+      - feature/nexus-ai-phase-b-support-agent
 
 jobs:
   verify:
