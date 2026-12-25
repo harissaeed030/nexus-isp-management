@@ -63,10 +63,8 @@ export async function requestPasswordReset(request, env, ip = "unknown") {
   const rateKey = email.slice(0, 254) || "invalid";
   // Keep password-reset traffic in its own namespace so anonymous reset requests
   // cannot exhaust the normal login throttle for a user's email or shared IP.
-  const rateIp = "password-reset:" + ip;
-  const rateEmail = "password-reset:" + rateKey;
   const resetReservation = await reserveRateLimit(env.DB, {
-    ip: rateIp, key: rateEmail, namespace: "password-reset",
+    ip, key: rateKey, namespace: "password-reset",
     ipLimit: 30, keyLimit: 10, ipWindowMinutes: 15, keyWindowMinutes: 15
   });
   if (!resetReservation.allowed) return json({ success: true, message: GENERIC_MESSAGE });
@@ -114,10 +112,8 @@ export async function consumePasswordReset(request, env, ip = "unknown") {
     ? await env.DB.prepare("SELECT u.email FROM password_resets p JOIN users u ON u.id=p.user_id WHERE p.token=? AND p.used=0 AND julianday(p.expires_at)>julianday('now') AND u.status='active'").bind(tokenHash).first()
     : null;
   const rateKey = typeof candidate?.email === "string" ? candidate.email.toLowerCase() : "invalid";
-  const rateIp = "password-reset:" + ip;
-  const rateEmail = "password-reset:" + rateKey;
   const consumeReservation = await reserveRateLimit(env.DB, {
-    ip: rateIp, key: rateEmail, namespace: "password-reset-consume",
+    ip, key: rateKey, namespace: "password-reset-consume",
     ipLimit: 30, keyLimit: 10, ipWindowMinutes: 15, keyWindowMinutes: 15
   });
   if (!consumeReservation.allowed) return json({ error: "Reset token is invalid or expired." }, 400);
