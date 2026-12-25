@@ -1,6 +1,6 @@
 # Pakistan ISP completion plan — NEXUS
 
-Status: implementation baseline and acceptance plan, 2026-12-16.
+Status: implementation baseline and acceptance plan, 2026-12-21.
 
 ## Scope and existing baseline
 
@@ -11,8 +11,9 @@ Target operator environment:
 - Currency: PKR (existing billing fields store integer rupees)
 - Business timezone: Asia/Karachi
 - OLT: HSGQ-G04R, four GPON PON ports
-- Router: MikroTik RouterOS; exact model/version to be confirmed
+- Router: MikroTik RB750Gr3 / hEX, RouterOS 7.25.3, physically local to the operator
 - ACS: GenieACS NBI; exact deployment URL and test CPE/ONT to be supplied
+- Router-side always-on Linux connector host: availability still to be confirmed
 
 ## Work completed in this branch
 
@@ -36,9 +37,11 @@ Target operator environment:
 No HSGQ live API endpoint, OID, CLI syntax or authentication method is guessed in this project.
 
 ### 2. MikroTik RouterOS
+- Confirmed target is RB750Gr3 / hEX running RouterOS 7.25.3 at the local site.
 - Use the LAN-side connector topology described in MIKROTIK-ROUTEROS-CONNECTOR.md; do not expose API-SSL to the public internet.
-- Confirm exact RouterOS version, router model, API-SSL certificate and trusted LAN host.
+- Confirm a stable, always-on Linux host on the same LAN, its LAN IP, router management IP, and a trusted API-SSL certificate before pairing.
 - Complete read-only connection, identity/resource and PPPoE active-session acceptance first.
+- Treat router access as device-read-only; clearly label local customer-status reconciliation as a separate database write with an audit event and freshness timestamp.
 - Add idempotent PPPoE provisioning/suspend/restore only after lab acceptance, feature flag and audit review.
 - Keep customer status freshness timestamps; stale reads must not be presented as current online state.
 
@@ -62,7 +65,7 @@ Do not enable live network writes or call the platform production-certified unti
 1. Unit and integration test suite passes on this branch.
 2. Tenant-isolation and permission tests pass for all connector routes.
 3. HSGQ-G04R firmware-specific read-only lab tests pass.
-4. MikroTik read-only connector acceptance passes on a non-production router.
+4. MikroTik read-only connector acceptance passes on the local RB750Gr3 / RouterOS 7.25.3.
 5. GenieACS read/sync and task-completion verification pass on a test CPE.
 6. Payment-provider sandbox and webhook signature/idempotency tests pass for each selected provider.
 7. Staging migration rehearsal, backup/restore, Android acceptance and independent security review are complete.
@@ -70,7 +73,8 @@ Do not enable live network writes or call the platform production-certified unti
 ## Operator information still required
 
 - HSGQ-G04R firmware version and official API/MIB/CLI documentation.
-- MikroTik model, RouterOS version and whether an always-on Linux host is available on the router LAN.
+- Whether an always-on Linux host (PC, mini-PC, Raspberry Pi, or server) is available on the same LAN as the RB750Gr3; a mobile phone is not a suitable always-on production connector.
+- Router LAN management IP and API-SSL certificate details should be configured locally, not pasted into chat.
 - GenieACS NBI base URL and the test ONT/CPE make, model and firmware.
 - Which payment provider(s) have an active merchant account: JazzCash, Easypaisa, bank transfer, or another provider.
 
