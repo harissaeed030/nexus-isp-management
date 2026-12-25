@@ -79,5 +79,6 @@ test("both Worker entrypoints persist idempotency digests and redact them from p
     assert.match(source, /idempotency_key_hash/);
     assert.match(source, /idempotent:true/);
     assert.match(source, /publicPayment\(row\)/);
+    assert.match(source, /payments:\(payments\.results\|\|\[\]\)\.map\(publicPayment\)/);
   }
 });
