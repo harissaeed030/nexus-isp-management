@@ -17,3 +17,16 @@ Responses from real router calls explicitly carry `source: live`. The mock adapt
 
 ## Limitations
 Customer-to-PPP-secret mapping and automatic customer status reconciliation require an explicit PPP username field on customer records and should be enabled as a separate audited workflow. Router commands are fixed in server code; callers cannot submit RouterOS command paths.
+
+
+## Real-device acceptance (required before live use)
+
+Automated tests use a fake router on loopback. Before relying on the client, test on an isolated, non-production RouterOS device and record the RouterOS version and results:
+
+1. Log in over TLS (port 8729) with a least-privilege user; confirm a wrong password is rejected.
+2. Run read commands twice in a row, including one that returns many rows.
+3. Trigger an error reply (unknown item), then confirm the next command still works.
+4. Disconnect the router mid-command and confirm a timeout error with no process crash.
+5. Confirm `/ip/service` restricts API access to the server address and that active API sessions close afterwards.
+
+Timeouts: `timeout` (default 8 s) limits silence; `commandTimeout` (default 30 s) limits a whole command.
