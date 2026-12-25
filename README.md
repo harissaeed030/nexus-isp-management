@@ -90,7 +90,7 @@ See [GenieACS Multitab integration guide](docs/GENIEACS-MULTITAB-INTEGRATION.md)
 
 ## Pakistan ISP completion
 
-See [Pakistan ISP completion plan](docs/PAKISTAN-ISP-COMPLETION-PLAN.md) for the HSGQ-G04R, MikroTik, PKR billing/payment and GenieACS/TR-069 implementation sequence and release gates. Local backend device writes default to disabled: `NEXUS_ROUTER_WRITES_ENABLED=false` and `NEXUS_TR069_WRITES_ENABLED=false`. Set either to `true` only after the corresponding isolated lab acceptance. Live RouterOS access additionally requires `NEXUS_ROUTER_ADAPTER=live`.
+See [Pakistan ISP completion plan](docs/PAKISTAN-ISP-COMPLETION-PLAN.md) and [Pakistan payment gateway onboarding](docs/PAYMENT-GATEWAY-ONBOARDING.md) for the HSGQ-G04R, MikroTik, PKR billing/payment and GenieACS/TR-069 implementation sequence and release gates. Local backend device writes default to disabled: `NEXUS_ROUTER_WRITES_ENABLED=false` and `NEXUS_TR069_WRITES_ENABLED=false`. Set either to `true` only after the corresponding isolated lab acceptance. Live RouterOS access additionally requires `NEXUS_ROUTER_ADAPTER=live`.
 
 ## Network integration — limitations
 

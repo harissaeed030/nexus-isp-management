@@ -1,4 +1,5 @@
 import { requestPasswordReset, consumePasswordReset } from "./password-reset.js";
+import { readPaymentIdempotencyKey, hashPaymentIdempotencyKey, publicPayment } from "./payment-idempotency.js";
 // Production build: verified customer portal API; staging-only synthetic tenant cleanup endpoint is excluded.
 const FRONTEND_HTML = '<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NEXUS ISP</title><style>body{background:#0a1628;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}h1{color:#00c853}p{color:#8a9bb0}</style></head><body><div><h1>NEXUS ISP Management</h1><p>API is running. Frontend deployment in progress.</p><p>API base: <a href="/api/health" style="color:#00e676">/api/health</a></p></div></body></html>';
 
@@ -218,7 +219,9 @@ async function runMigrations(env){
  ['invoices.period_index','CREATE UNIQUE INDEX IF NOT EXISTS idx_invoices_subscription_period ON invoices(organization_id,subscription_id,billing_period) WHERE subscription_id IS NOT NULL AND billing_period IS NOT NULL'],
  ['onu_devices.index','CREATE INDEX IF NOT EXISTS idx_onu_devices_org_status ON onu_devices(organization_id,status)'],
  ['invoices.number_index','CREATE UNIQUE INDEX IF NOT EXISTS idx_invoices_org_number ON invoices(organization_id,invoice_number)'],
- ['payments.reference_index',"CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_org_reference ON payments(organization_id,transaction_ref) WHERE transaction_ref IS NOT NULL AND transaction_ref<>''"]
+ ['payments.reference_index',"CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_org_reference ON payments(organization_id,transaction_ref) WHERE transaction_ref IS NOT NULL AND transaction_ref<>''"],
+ ['payments.idempotency_key_hash','ALTER TABLE payments ADD COLUMN idempotency_key_hash TEXT'],
+ ['payments.idempotency_index',"CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_org_idempotency ON payments(organization_id,idempotency_key_hash) WHERE idempotency_key_hash IS NOT NULL AND idempotency_key_hash<>''"]
  ];
  const results=[];
  for(const[name,sql]of migrations){
@@ -639,7 +642,7 @@ async function getCustomerProfile(env,path,oid){
   env.DB.prepare("SELECT * FROM customer_connection_history WHERE customer_id=? AND organization_id=? ORDER BY created_at DESC").bind(id,oid).all(),
   env.DB.prepare("SELECT * FROM subscription_history WHERE customer_id=? AND organization_id=? ORDER BY created_at DESC").bind(id,oid).all()
  ]);
- return json({success:true,data:{customer,subscriptions:subs.results||[],invoices:invoices.results||[],payments:payments.results||[],complaints:tickets.results||[],connectionHistory:connectionHistory.results||[],subscriptionHistory:subscriptionHistory.results||[]}});
+ return json({success:true,data:{customer,subscriptions:subs.results||[],invoices:invoices.results||[],payments:(payments.results||[]).map(publicPayment),complaints:tickets.results||[],connectionHistory:connectionHistory.results||[],subscriptionHistory:connectionHistory.results||[]}});
 }
 async function getCust(env,path,oid){const id=path.split('/')[3];const cu=await env.DB.prepare("SELECT *,first_name||' '||last_name AS full_name FROM customers WHERE id=? AND organization_id=?").bind(id,oid).first();if(!cu)return json({error:'Not found'},404);return json({success:true,data:cu})}
 async function updateCust(r,env,path,oid,uid,ip){
@@ -803,7 +806,7 @@ async function generateBilling(r,env,oid,uid,ip){
  if(result.invoicesCreated>0)await audit(env,oid,uid,'generate_monthly_invoices','Period:'+period+'; created:'+result.invoicesCreated,ip);
  return json({success:true,...result})
 }
-async function getInv(env,path,oid){const id=path.split('/')[3];const inv=await env.DB.prepare("SELECT i.*,c.first_name,c.last_name,c.email,c.phone,COALESCE((SELECT SUM(p.amount-COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.payment_id=p.id AND r.organization_id=p.organization_id AND r.status='completed'),0)) FROM payments p WHERE p.invoice_id=i.id AND p.organization_id=i.organization_id AND p.status='completed'),0) AS paid_amount,MAX(0,i.total-COALESCE((SELECT SUM(p.amount-COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.payment_id=p.id AND r.organization_id=p.organization_id AND r.status='completed'),0)) FROM payments p WHERE p.invoice_id=i.id AND p.organization_id=i.organization_id AND p.status='completed'),0)) AS outstanding_amount,CASE WHEN COALESCE((SELECT SUM(p.amount-COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.payment_id=p.id AND r.organization_id=p.organization_id AND r.status='completed'),0)) FROM payments p WHERE p.invoice_id=i.id AND p.organization_id=i.organization_id AND p.status='completed'),0)>0 AND COALESCE((SELECT SUM(p.amount-COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.payment_id=p.id AND r.organization_id=p.organization_id AND r.status='completed'),0)) FROM payments p WHERE p.invoice_id=i.id AND p.organization_id=i.organization_id AND p.status='completed'),0)<i.total THEN 'partial' ELSE i.status END AS display_status FROM invoices i LEFT JOIN customers c ON i.customer_id=c.id AND c.organization_id=i.organization_id WHERE i.id=? AND i.organization_id=?").bind(id,oid).first();if(!inv)return json({error:'Not found'},404);const pays=await env.DB.prepare('SELECT * FROM payments WHERE invoice_id=? AND organization_id=?').bind(id,oid).all();return json({...inv,payments:pays.results})}
+async function getInv(env,path,oid){const id=path.split('/')[3];const inv=await env.DB.prepare("SELECT i.*,c.first_name,c.last_name,c.email,c.phone,COALESCE((SELECT SUM(p.amount-COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.payment_id=p.id AND r.organization_id=p.organization_id AND r.status='completed'),0)) FROM payments p WHERE p.invoice_id=i.id AND p.organization_id=i.organization_id AND p.status='completed'),0) AS paid_amount,MAX(0,i.total-COALESCE((SELECT SUM(p.amount-COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.payment_id=p.id AND r.organization_id=p.organization_id AND r.status='completed'),0)) FROM payments p WHERE p.invoice_id=i.id AND p.organization_id=i.organization_id AND p.status='completed'),0)) AS outstanding_amount,CASE WHEN COALESCE((SELECT SUM(p.amount-COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.payment_id=p.id AND r.organization_id=p.organization_id AND r.status='completed'),0)) FROM payments p WHERE p.invoice_id=i.id AND p.organization_id=i.organization_id AND p.status='completed'),0)>0 AND COALESCE((SELECT SUM(p.amount-COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.payment_id=p.id AND r.organization_id=p.organization_id AND r.status='completed'),0)) FROM payments p WHERE p.invoice_id=i.id AND p.organization_id=i.organization_id AND p.status='completed'),0)<i.total THEN 'partial' ELSE i.status END AS display_status FROM invoices i LEFT JOIN customers c ON i.customer_id=c.id AND c.organization_id=i.organization_id WHERE i.id=? AND i.organization_id=?").bind(id,oid).first();if(!inv)return json({error:'Not found'},404);const pays=await env.DB.prepare('SELECT * FROM payments WHERE invoice_id=? AND organization_id=?').bind(id,oid).all();return json({...inv,payments:(pays.results||[]).map(publicPayment)})}
 async function recPay(r,env,path,oid,uid,ip){
  const iid=path.split('/')[3],b=await parseBody(r);if(!b)return json({error:'Invalid body'},400);
  const amount=Number(b.amount);if(!Number.isSafeInteger(amount)||amount<=0)return json({error:'Payment must be a positive whole number of rupees'},400);
@@ -812,6 +815,9 @@ async function recPay(r,env,path,oid,uid,ip){
  const paymentDate=b.payment_date||new Date().toISOString().slice(0,10),validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
  if(!validDate(paymentDate))return json({error:'Invalid payment date'},400);
  const reference=s(b.reference||'').slice(0,120)||null;
+ const idempotency=readPaymentIdempotencyKey(r,b);if(idempotency.error)return json({error:idempotency.error},400);
+ const idempotencyHash=idempotency.key?await hashPaymentIdempotencyKey(idempotency.key):null;
+ if(idempotencyHash){const prior=await env.DB.prepare('SELECT * FROM payments WHERE organization_id=? AND idempotency_key_hash=?').bind(oid,idempotencyHash).first();if(prior)return json({...publicPayment(prior),idempotent:true})}
  const inv=await env.DB.prepare('SELECT * FROM invoices WHERE id=? AND organization_id=?').bind(iid,oid).first();
  if(!inv)return json({error:'Invoice not found'},404);
  if(['paid','void','cancelled'].includes(inv.status))return json({error:'Invoice is already settled or closed'},409);
@@ -822,20 +828,26 @@ async function recPay(r,env,path,oid,uid,ip){
  const pid=uuid();let results;
  try{
   results=await env.DB.batch([
-   env.DB.prepare("INSERT INTO payments(id,organization_id,invoice_id,customer_id,amount,payment_method,transaction_ref,status,paid_at,notes) SELECT ?,?,?,?,?,?,?, 'completed',?,? FROM invoices i WHERE i.id=? AND i.organization_id=? AND i.status NOT IN ('paid','void','cancelled') AND ? <= (i.total-COALESCE((SELECT SUM(p.amount-COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.payment_id=p.id AND r.organization_id=p.organization_id AND r.status='completed'),0)) FROM payments p WHERE p.invoice_id=i.id AND p.organization_id=i.organization_id AND p.status='completed'),0))").bind(pid,oid,iid,inv.customer_id,amount,method,reference,paymentDate,([['jazzcash','easypaisa'].includes(rawMethod)?'Payment channel: '+rawMethod:'',s(b.notes||'')].filter(Boolean).join(' | ').slice(0,1000)||null),iid,oid,amount),
+   env.DB.prepare("INSERT INTO payments(id,organization_id,invoice_id,customer_id,amount,payment_method,transaction_ref,idempotency_key_hash,status,paid_at,notes) SELECT ?,?,?,?,?,?,?,?, 'completed',?,? FROM invoices i WHERE i.id=? AND i.organization_id=? AND i.status NOT IN ('paid','void','cancelled') AND ? <= (i.total-COALESCE((SELECT SUM(p.amount-COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.payment_id=p.id AND r.organization_id=p.organization_id AND r.status='completed'),0)) FROM payments p WHERE p.invoice_id=i.id AND p.organization_id=i.organization_id AND p.status='completed'),0))").bind(pid,oid,iid,inv.customer_id,amount,method,reference,idempotencyHash,paymentDate,([['jazzcash','easypaisa'].includes(rawMethod)?'Payment channel: '+rawMethod:'',s(b.notes||'')].filter(Boolean).join(' | ').slice(0,1000)||null),iid,oid,amount),
    env.DB.prepare("UPDATE invoices SET status=CASE WHEN COALESCE((SELECT SUM(amount-COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.payment_id=payments.id AND r.organization_id=payments.organization_id AND r.status='completed'),0)) FROM payments WHERE invoice_id=? AND organization_id=? AND status='completed'),0)>=total THEN 'paid' ELSE 'pending' END,paid_at=CASE WHEN COALESCE((SELECT SUM(amount-COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.payment_id=payments.id AND r.organization_id=payments.organization_id AND r.status='completed'),0)) FROM payments WHERE invoice_id=? AND organization_id=? AND status='completed'),0)>=total THEN datetime('now') ELSE NULL END,updated_at=datetime('now') WHERE id=? AND organization_id=?").bind(iid,oid,iid,oid,iid,oid)
   ]);
- }catch(e){if(String(e.message).toLowerCase().includes('unique'))return json({error:'This transaction reference or payment has already been recorded'},409);throw e}
+ }catch(e){
+  if(idempotencyHash){const prior=await env.DB.prepare('SELECT * FROM payments WHERE organization_id=? AND idempotency_key_hash=?').bind(oid,idempotencyHash).first();if(prior)return json({...publicPayment(prior),idempotent:true})}
+  if(String(e.message).toLowerCase().includes('unique'))return json({error:'This transaction reference or payment has already been recorded'},409);throw e
+ }
  if(!Number(results?.[0]?.meta?.changes||0))return json({error:'Invoice balance changed; refresh and enter the remaining balance'},409);
  await audit(env,oid,uid,'record_payment','Payment for '+inv.invoice_number,ip);
  await notifyAdmins(env,oid,'Payment recorded',inv.invoice_number+' · '+amount+' PKR','billing');
- return json(await env.DB.prepare('SELECT * FROM payments WHERE id=? AND organization_id=?').bind(pid,oid).first(),201)
+ return json(publicPayment(await env.DB.prepare('SELECT * FROM payments WHERE id=? AND organization_id=?').bind(pid,oid).first()),201)
 }
-async function listPay(env,url,oid){const{page,pp,off}=pg(url);const cnt=await env.DB.prepare('SELECT COUNT(*)t FROM payments WHERE organization_id=?').bind(oid).first();const rows=await env.DB.prepare('SELECT p.*,c.first_name,c.last_name,i.invoice_number FROM payments p LEFT JOIN customers c ON p.customer_id=c.id AND c.organization_id=p.organization_id LEFT JOIN invoices i ON p.invoice_id=i.id AND i.organization_id=p.organization_id WHERE p.organization_id=? ORDER BY p.created_at DESC LIMIT ? OFFSET ?').bind(oid,pp,off).all();return json({data:(rows.results||[]).map(x=>({...x,customer_name:[x.first_name,x.last_name].filter(Boolean).join(' ').trim(),amount_pkr:Number(x.amount||0),received_at:x.paid_at,method:x.payment_method==='bank_transfer'?'bank':x.payment_method==='mobile_money'?(String(x.notes||'').includes('jazzcash')?'jazzcash':String(x.notes||'').includes('easypaisa')?'easypaisa':'mobile_money'):x.payment_method})),pagination:{page,pp,pageSize:pp,total:cnt.t,totalPages:Math.ceil(cnt.t/pp)}})}
+async function listPay(env,url,oid){const{page,pp,off}=pg(url);const cnt=await env.DB.prepare('SELECT COUNT(*)t FROM payments WHERE organization_id=?').bind(oid).first();const rows=await env.DB.prepare('SELECT p.*,c.first_name,c.last_name,i.invoice_number FROM payments p LEFT JOIN customers c ON p.customer_id=c.id AND c.organization_id=p.organization_id LEFT JOIN invoices i ON p.invoice_id=i.id AND i.organization_id=p.organization_id WHERE p.organization_id=? ORDER BY p.created_at DESC LIMIT ? OFFSET ?').bind(oid,pp,off).all();return json({data:(rows.results||[]).map(x=>({...publicPayment(x),customer_name:[x.first_name,x.last_name].filter(Boolean).join(' ').trim(),amount_pkr:Number(x.amount||0),received_at:x.paid_at,method:x.payment_method==='bank_transfer'?'bank':x.payment_method==='mobile_money'?(String(x.notes||'').includes('jazzcash')?'jazzcash':String(x.notes||'').includes('easypaisa')?'easypaisa':'mobile_money'):x.payment_method})),pagination:{page,pp,pageSize:pp,total:cnt.t,totalPages:Math.ceil(cnt.t/pp)}})}
 
 
 async function createPay(request,env,oid,uid,ip){
  const b=await parseBody(request);if(!b)return json({error:'Invalid body'},400);
+ const idempotency=readPaymentIdempotencyKey(request,b);if(idempotency.error)return json({error:idempotency.error},400);
+ const idempotencyHash=idempotency.key?await hashPaymentIdempotencyKey(idempotency.key):null;
+ if(idempotencyHash){const prior=await env.DB.prepare('SELECT * FROM payments WHERE organization_id=? AND idempotency_key_hash=?').bind(oid,idempotencyHash).first();if(prior)return json({success:true,idempotent:true,data:publicPayment(prior)})}
  const invoiceId=b.invoice_id??b.invoiceId,amount=Number(b.amount??b.amountPkr),method=String(b.method||b.payment_method||'cash').toLowerCase();
  if(!invoiceId||!Number.isSafeInteger(amount)||amount<=0)return json({error:'Invoice and positive whole-rupee amount are required'},400);
  const paymentMethod=method==='bank'?'bank_transfer':['jazzcash','easypaisa','mobile_money'].includes(method)?'mobile_money':method;
@@ -847,14 +859,19 @@ async function createPay(request,env,oid,uid,ip){
  if(outstanding<=0)return json({error:'Invoice is already fully paid'},409);
  const id=uuid(),extra=method==='jazzcash'||method==='easypaisa'?'Payment channel: '+method:null,notes=[s(b.notes||''),extra].filter(Boolean).join(' · ')||null,transactionRef=s(b.transactionRef??b.transaction_ref??'')||null;
  const statements=[
-  env.DB.prepare("INSERT INTO payments(id,organization_id,invoice_id,customer_id,amount,payment_method,transaction_ref,status,notes) SELECT ?,?,?,?,?,?,?,'completed',? FROM invoices i WHERE i.id=? AND i.organization_id=? AND i.status<>'cancelled' AND ? <= i.total-COALESCE((SELECT SUM(p.amount-COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.payment_id=p.id AND r.organization_id=p.organization_id AND r.status='completed'),0)) FROM payments p WHERE p.invoice_id=i.id AND p.organization_id=i.organization_id AND p.status='completed'),0)").bind(id,oid,invoiceId,invoice.customer_id,amount,paymentMethod,transactionRef,notes,invoiceId,oid,amount),
+  env.DB.prepare("INSERT INTO payments(id,organization_id,invoice_id,customer_id,amount,payment_method,transaction_ref,idempotency_key_hash,status,notes) SELECT ?,?,?,?,?,?,?,?,'completed',? FROM invoices i WHERE i.id=? AND i.organization_id=? AND i.status<>'cancelled' AND ? <= i.total-COALESCE((SELECT SUM(p.amount-COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.payment_id=p.id AND r.organization_id=p.organization_id AND r.status='completed'),0)) FROM payments p WHERE p.invoice_id=i.id AND p.organization_id=i.organization_id AND p.status='completed'),0)").bind(id,oid,invoiceId,invoice.customer_id,amount,paymentMethod,transactionRef,idempotencyHash,notes,invoiceId,oid,amount),
   env.DB.prepare("UPDATE invoices SET status=CASE WHEN COALESCE((SELECT SUM(p.amount-COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.payment_id=p.id AND r.organization_id=p.organization_id AND r.status='completed'),0)) FROM payments p WHERE p.invoice_id=invoices.id AND p.organization_id=invoices.organization_id AND p.status='completed'),0) >= total THEN 'paid' ELSE status END,paid_at=CASE WHEN COALESCE((SELECT SUM(p.amount-COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.payment_id=p.id AND r.organization_id=p.organization_id AND r.status='completed'),0)) FROM payments p WHERE p.invoice_id=invoices.id AND p.organization_id=invoices.organization_id AND p.status='completed'),0) >= total THEN datetime('now') ELSE paid_at END,updated_at=datetime('now') WHERE id=? AND organization_id=?").bind(invoiceId,oid)
  ];
- const results=await env.DB.batch(statements);
+ let results;
+ try{results=await env.DB.batch(statements)}catch(e){
+  if(idempotencyHash){const prior=await env.DB.prepare('SELECT * FROM payments WHERE organization_id=? AND idempotency_key_hash=?').bind(oid,idempotencyHash).first();if(prior)return json({success:true,idempotent:true,data:publicPayment(prior)})}
+  if(String(e.message).toLowerCase().includes('unique'))return json({error:'This transaction reference or payment has already been recorded'},409);
+  throw e
+ }
  if(Number(results?.[0]?.meta?.changes||0)!==1)return json({error:'Invoice balance changed or payment exceeds the remaining amount; refresh and retry'},409);
  await audit(env,oid,uid,'record_payment','Payment:'+id+':'+amount+' PKR',ip);
  const row=await env.DB.prepare("SELECT p.*,p.amount AS amount_pkr,p.paid_at AS received_at,p.payment_method AS method,c.first_name||' '||c.last_name AS customer_name,i.invoice_number FROM payments p JOIN customers c ON c.id=p.customer_id AND c.organization_id=p.organization_id JOIN invoices i ON i.id=p.invoice_id AND i.organization_id=p.organization_id WHERE p.id=? AND p.organization_id=?").bind(id,oid).first();
- return json({success:true,data:row},201)
+ return json({success:true,data:publicPayment(row)},201)
 }
 async function listRefunds(env,url,oid){
  const {page,pp,off}=pg(url);
