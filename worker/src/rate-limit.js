@@ -38,5 +38,5 @@ export async function reserveRateLimit(db, {
 
 export async function releaseRateLimitReservation(db, id) {
   if (typeof id !== "string" || !id) return;
-  await db.prepare("DELETE FROM login_attempts WHERE id=?").bind(id).run();
+  await db.batch([db.prepare("DELETE FROM login_attempts WHERE id=?").bind(id)]);
 }
