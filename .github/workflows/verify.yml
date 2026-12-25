@@ -32,6 +32,8 @@ jobs:
         run: node --test worker/scripts/password-reset.test.js
       - name: Verify shared frontend and D1 API route compatibility
         run: node --test worker/scripts/api-compat.test.js
+      - name: Verify Worker API request validation and pagination
+        run: node --test worker/scripts/api-validation.test.js
       - name: Verify payment request idempotency
         run: node --test worker/scripts/payment-idempotency.test.js
       - name: Verify production Worker source and staging-only route isolation
