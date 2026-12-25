@@ -36,7 +36,7 @@ test("both deployed Worker entry points enforce the shared request boundary", as
   for (const file of ["../src/index.js", "../src/production-worker.js"]) {
     const source = await readFile(new URL(file, import.meta.url), "utf8");
     assert.match(source, /import \{ parsePagination, validateApiRequest \} from "\.\/api-guards\.js"/);
-    assert.match(source, /const invalid=await validateApiRequest\(request\)/);
+    assert.match(source, /const guarded=await validateApiRequest\\(request\\)/);
     assert.match(source, /function pg\(url,d=20\)\{return parsePagination\(url,d\)\}/);
   }
 });
