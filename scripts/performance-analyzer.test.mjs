@@ -11,7 +11,7 @@ const [html, app, css, workflow] = await Promise.all([
 ]);
 
 test("performance analyzer is linked from the workspace navigation", () => {
-  assert.match(html, /href="#performance"[^>]*Performance/);
+  assert.match(html, /<a\b(?=[^>]*href="#performance")[^>]*>[\s\S]*?\bPerformance<\/a>/);
   assert.match(html, /assets\/css\/performance-analyzer\.css/);
   assert.match(app, /if\(v==="performance"\)/);
   assert.match(app, /"performance","audit"/);
