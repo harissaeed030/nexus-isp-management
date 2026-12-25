@@ -4,7 +4,7 @@ This change adds a shared request boundary used by both staging and production W
 
 ## Request contract
 - API mutation methods (`POST`, `PUT`, `PATCH`, `DELETE`) with a body must use `Content-Type: application/json`; vendor `+json` media types are accepted.
-- JSON request bodies are limited to 1 MiB. The Worker checks `Content-Length` when present and counts streamed bytes on a cloned request so missing or incorrect length headers cannot bypass the limit.
+- JSON request bodies are limited to 1 MiB. The Worker checks `Content-Length` when present, then consumes and reconstructs the bounded body stream so missing or incorrect length headers cannot bypass the limit without buffering an unbounded clone.
 - Unsupported HTTP methods return 405; unsupported body media types return 415; oversized bodies return 413.
 - Bodyless operations such as `POST /api/auth/logout` remain valid.
 - Pagination accepts positive decimal integers only, clamps page size to 1–100 and page number to 1–100,000, and always returns a safe integer offset. Invalid values fall back to endpoint defaults.
