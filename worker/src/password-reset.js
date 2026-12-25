@@ -1,3 +1,4 @@
+import { reserveRateLimit } from "./rate-limit.js";
 const GENERIC_MESSAGE = "If an active account matches those details, password reset instructions will be sent to its registered email address.";
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
@@ -24,17 +25,6 @@ async function passwordHash(password) {
   }, key, 256);
   const hex = bytes => Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
   return { hash: hex(new Uint8Array(bits)), salt: hex(saltBytes) };
-}
-async function rateLimited(db, ip, email) {
-  await db.prepare("DELETE FROM login_attempts WHERE attempted_at<datetime('now','-1 day')").run();
-  const [byIp, byEmail] = await Promise.all([
-    db.prepare("SELECT COUNT(*) AS n FROM login_attempts WHERE ip_address=? AND attempted_at>=datetime('now','-15 minutes')").bind(ip).first(),
-    db.prepare("SELECT COUNT(*) AS n FROM login_attempts WHERE email=? AND attempted_at>=datetime('now','-15 minutes')").bind(email).first()
-  ]);
-  return Number(byIp?.n || 0) >= 30 || Number(byEmail?.n || 0) >= 10;
-}
-async function recordAttempt(db, ip, email) {
-  await db.prepare("INSERT INTO login_attempts(id,ip_address,email) VALUES(?,?,?)").bind(uuid(), ip, email).run();
 }
 function resetPageUrl(value) {
   try {
@@ -73,10 +63,11 @@ export async function requestPasswordReset(request, env, ip = "unknown") {
   const rateKey = email.slice(0, 254) || "invalid";
   // Keep password-reset traffic in its own namespace so anonymous reset requests
   // cannot exhaust the normal login throttle for a user's email or shared IP.
-  const rateIp = "password-reset:" + ip;
-  const rateEmail = "password-reset:" + rateKey;
-  if (await rateLimited(env.DB, rateIp, rateEmail)) return json({ success: true, message: GENERIC_MESSAGE });
-  await recordAttempt(env.DB, rateIp, rateEmail);
+  const resetReservation = await reserveRateLimit(env.DB, {
+    ip, key: rateKey, namespace: "password-reset",
+    ipLimit: 30, keyLimit: 10, ipWindowMinutes: 15, keyWindowMinutes: 15
+  });
+  if (!resetReservation.allowed) return json({ success: true, message: GENERIC_MESSAGE });
   const validWorkspace = !workspace || /^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/.test(workspace);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || !validWorkspace) {
     return json({ success: true, message: GENERIC_MESSAGE });
@@ -117,14 +108,33 @@ export async function consumePasswordReset(request, env, ip = "unknown") {
   const password = typeof body?.newPassword === "string" ? body.newPassword : "";
   const wellFormed = TOKEN_PATTERN.test(token);
   const tokenHash = wellFormed ? await sha256Hex(token) : "";
+
+  // Enforce the source-IP limit before querying password_resets. This prevents
+  // random, well-formed token guesses from turning the lookup into an unthrottled
+  // database workload. A token digest is used only for the preflight key.
+  const ipReservation = await reserveRateLimit(env.DB, {
+    ip, key: tokenHash || "invalid", namespace: "password-reset-consume-ip",
+    ipLimit: 30, keyLimit: Number.MAX_SAFE_INTEGER,
+    ipWindowMinutes: 15, keyWindowMinutes: 15
+  });
+  if (!ipReservation.allowed) return json({ error: "Reset token is invalid or expired." }, 400);
+
   const candidate = wellFormed
     ? await env.DB.prepare("SELECT u.email FROM password_resets p JOIN users u ON u.id=p.user_id WHERE p.token=? AND p.used=0 AND julianday(p.expires_at)>julianday('now') AND u.status='active'").bind(tokenHash).first()
     : null;
-  const rateKey = typeof candidate?.email === "string" ? candidate.email.toLowerCase() : "invalid";
-  const rateIp = "password-reset:" + ip;
-  const rateEmail = "password-reset:" + rateKey;
-  if (await rateLimited(env.DB, rateIp, rateEmail)) return json({ error: "Reset token is invalid or expired." }, 400);
-  await recordAttempt(env.DB, rateIp, rateEmail);
+
+  // Enforce the normalized account-email limit after resolving a valid token.
+  // The synthetic IP scope avoids double-counting the real source IP, which
+  // was already checked and reserved atomically above.
+  if (typeof candidate?.email === "string") {
+    const emailReservation = await reserveRateLimit(env.DB, {
+      ip: "email-scope", key: candidate.email.toLowerCase(),
+      namespace: "password-reset-consume-email",
+      ipLimit: Number.MAX_SAFE_INTEGER, keyLimit: 10,
+      ipWindowMinutes: 15, keyWindowMinutes: 15
+    });
+    if (!emailReservation.allowed) return json({ error: "Reset token is invalid or expired." }, 400);
+  }
   if (!wellFormed || password.length < 10 || password.length > 256) {
     return json({ error: "Reset token is invalid or expired, or the new password does not meet the requirements." }, 400);
   }

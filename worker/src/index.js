@@ -1,4 +1,5 @@
 import { requestPasswordReset, consumePasswordReset } from "./password-reset.js";
+import { reserveRateLimit, releaseRateLimitReservation } from "./rate-limit.js";
 import { readPaymentIdempotencyKey, hashPaymentIdempotencyKey, publicPayment } from "./payment-idempotency.js";
 // Production build: verified customer portal API; staging-only synthetic tenant cleanup endpoint is excluded.
 const FRONTEND_HTML = '<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NEXUS ISP</title><style>body{background:#0a1628;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}h1{color:#00c853}p{color:#8a9bb0}</style></head><body><div><h1>NEXUS ISP Management</h1><p>API is running. Frontend deployment in progress.</p><p>API base: <a href="/api/health" style="color:#00e676">/api/health</a></p></div></body></html>';
@@ -145,15 +146,7 @@ function roleAllowed(role,path,method){
  };
  return (grants[role]?.[method]||[]).some(p=>path===p||path.startsWith(p+'/'))
 }
-async function loginRateLimited(env,ip,email){
- await env.DB.prepare("DELETE FROM login_attempts WHERE attempted_at<datetime('now','-1 day')").run();
- const [a,b]=await Promise.all([
-  env.DB.prepare("SELECT COUNT(*) AS n FROM login_attempts WHERE ip_address=? AND attempted_at>=datetime('now','-15 minutes')").bind(ip).first(),
-  env.DB.prepare("SELECT COUNT(*) AS n FROM login_attempts WHERE email=? AND attempted_at>=datetime('now','-15 minutes')").bind(email).first()
- ]);
- return (a?.n||0)>=30||(b?.n||0)>=10
-}
-async function recordLoginFailure(env,ip,email){await env.DB.prepare("INSERT INTO login_attempts(id,ip_address,email)VALUES(?,?,?)").bind(uuid(),ip,email).run()}
+// Authentication throttling is implemented by atomic reservations in rate-limit.js.
 async function pppoeCryptoKey(env,usages){
  if(!env.JWT_SECRET)throw new Error('JWT_SECRET not configured');
  const material=await crypto.subtle.importKey('raw',new TextEncoder().encode(env.JWT_SECRET),'HKDF',false,['deriveKey']);
@@ -444,7 +437,8 @@ async function portalLogin(r,env,ip){
  if(email&&!vEmail(email))return json({error:'Enter a valid email address'},400);
  if(accountNumber&&!/^[A-Z0-9._-]{2,80}$/.test(accountNumber))return json({error:'Enter a valid account number'},400);
  const rateKey=(identity||email||accountNumber).trim().toLowerCase();
- if(await loginRateLimited(env,ip,rateKey))return json({error:'Too many login attempts. Try again in 15 minutes.'},429);
+ const portalReservation=await reserveRateLimit(env.DB,{ip,key:rateKey,namespace:'portal-login',ipLimit:30,keyLimit:10});
+ if(!portalReservation.allowed)return json({error:'Too many login attempts. Try again in 15 minutes.'},429);
  let org=null,account=null;
  const accountSelect="SELECT a.*,c.first_name,c.last_name,c.customer_code,c.status customer_status FROM customer_portal_accounts a JOIN customers c ON c.id=a.customer_id AND c.organization_id=a.organization_id WHERE a.organization_id=? AND a.status='active' AND ";
  if(workspace){
@@ -461,9 +455,9 @@ async function portalLogin(r,env,ip){
   if(rows.length===1){account=rows[0];org={id:account.organization_id,name:account.org_name,slug:account.org_slug,currency:account.org_currency};}
  }
  if(!account||account.customer_status!=='active'||!await verifyPw(b.password,account.password_hash,account.password_salt)){
-  await recordLoginFailure(env,ip,rateKey);return json({error:'Invalid portal credentials'},401);
+  return json({error:'Invalid portal credentials'},401);
  }
- await env.DB.prepare('DELETE FROM login_attempts WHERE ip_address=? AND email=?').bind(ip,rateKey).run();
+ await releaseRateLimitReservation(env.DB,portalReservation.id);
  await env.DB.prepare("UPDATE customer_portal_accounts SET last_login=datetime('now'),updated_at=datetime('now') WHERE id=? AND organization_id=?").bind(account.id,org.id).run();
  const token=await signJWT({principalType:'customer',portalAccountId:account.id,customerId:account.customer_id,orgId:org.id,tokenVersion:Number(account.token_version||0),exp:Date.now()+604800000},getSec(env));
  await audit(env,org.id,null,'customer_portal_login','Customer portal login',ip);
@@ -604,8 +598,10 @@ async function authReg(r,env,ip){
  if(typeof b.name!=='string'||b.name.length>120)return json({error:'Owner name must be 1-120 characters'},400);
  if(!b.slug)return json({error:'A valid organization slug could not be generated'},400);
  const slug=b.slug.toLowerCase().replace(/[^a-z0-9-]/g,'').replace(/-+/g,'-').replace(/^-+|-+$/g,'').slice(0,60);if(!slug)return json({error:'Invalid organization slug'},400);
- if(await env.DB.prepare('SELECT id FROM organizations WHERE slug=?').bind(slug).first())return json({error:'Slug taken'},409);
  const email=b.email.toLowerCase();
+ const registrationLimit=await reserveRateLimit(env.DB,{ip,key:email,namespace:'register',ipLimit:10,keyLimit:3,ipWindowMinutes:60,keyWindowMinutes:1440});
+ if(!registrationLimit.allowed)return json({error:'Too many registration attempts. Try again later.'},429);
+ if(await env.DB.prepare('SELECT id FROM organizations WHERE slug=?').bind(slug).first())return json({error:'Slug taken'},409);
  // The current D1 users.email column has a global UNIQUE constraint.
  // Keep registration behavior aligned with the deployed schema until a safe users-table migration is approved.
  const oid=uuid(),uid=uuid(),{hash,salt}=await hashPw(b.password);
@@ -616,7 +612,8 @@ async function authReg(r,env,ip){
 }
 
 async function authLogin(r,env,ip){const b=await parseBody(r);if(!b)return json({error:'Invalid body'},400);if(!b.email||!b.password)return json({error:'Email and password required'},400);
-const email=String(b.email).trim().toLowerCase();if(await loginRateLimited(env,ip,email))return json({error:'Too many login attempts. Try again in 15 minutes.'},429);
+const email=String(b.email).trim().toLowerCase();const loginReservation=await reserveRateLimit(env.DB,{ip,key:email,namespace:'login',ipLimit:30,keyLimit:10});
+if(!loginReservation.allowed)return json({error:'Too many login attempts. Try again in 15 minutes.'},429);
 let u=null;
 if(b.workspace!==undefined&&b.workspace!==null&&String(b.workspace).trim()!==''){
  const workspace=String(b.workspace).trim().toLowerCase();
@@ -627,8 +624,8 @@ if(b.workspace!==undefined&&b.workspace!==null&&String(b.workspace).trim()!=='')
  if(rows.length>1)return json({error:'Workspace slug required for this email address'},400);
  u=rows[0]||null;
 }
-if(!u||!await verifyPw(b.password,u.password_hash,u.password_salt)){await recordLoginFailure(env,ip,email);return json({error:'Invalid credentials'},401);}
-await env.DB.prepare('DELETE FROM login_attempts WHERE ip_address=? AND email=?').bind(ip,email).run();
+if(!u||!await verifyPw(b.password,u.password_hash,u.password_salt))return json({error:'Invalid credentials'},401);
+await releaseRateLimitReservation(env.DB,loginReservation.id);
 await env.DB.prepare("UPDATE users SET last_login=datetime('now'),updated_at=datetime('now')WHERE id=? AND organization_id=?").bind(u.id,u.organization_id).run();
 const tk=await signJWT({userId:u.id,orgId:u.organization_id,role:u.role,email:u.email,name:u.name||u.email,tokenVersion:Number(u.token_version||0),exp:Date.now()+604800000},getSec(env));
 await audit(env,u.organization_id,u.id,'login','User logged in',ip);
