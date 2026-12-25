@@ -11,7 +11,7 @@ test("pagination defaults, clamps and never returns NaN or unsafe offsets", () =
   assert.equal(Number.isSafeInteger(parsePagination(url("?page=999999999999999999999&per_page=1")).off), true);
 });
 test("API guard rejects unsupported methods", async () => {
-  assert.deepEqual(await validateApiRequest(new Request("https://nexus.test/api/customers", { method: "TRACE" })), { status: 405, error: "HTTP method is not supported." });
+  assert.deepEqual(await validateApiRequest({ method: "TRACE", body: null }), { status: 405, error: "HTTP method is not supported." });
 });
 test("API guard requires JSON for mutation bodies but permits bodyless logout", async () => {
   const invalid = await validateApiRequest(new Request("https://nexus.test/api/customers", { method: "POST", headers: { "Content-Type": "text/plain" }, body: "hello" }));
