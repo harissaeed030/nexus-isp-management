@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtempSync, rmSync, existsSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withTransaction } from "../src/lib/transactions.js";
@@ -52,4 +52,30 @@ test("backup is integrity-checked and restore preserves the pre-restore safety c
     } finally { db.close(); }
     assert.throws(() => createDatabaseBackup(source, backup), /already exists/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+
+test("restore recovers a corrupt live database while preserving its original bytes", () => {
+  const dir = mkdtempSync(join(tmpdir(), "nexus-db-corrupt-restore-"));
+  const live = join(dir, "live.sqlite");
+  const source = join(dir, "source.sqlite");
+  const backup = join(dir, "backup.sqlite");
+  try {
+    const damagedBytes = Buffer.from("not a valid sqlite database; preserve these bytes");
+    writeFileSync(live, damagedBytes);
+    createFixture(source, "known-good-backup");
+    createDatabaseBackup(source, backup);
+
+    const result = restoreDatabaseBackup({ databasePath: live, backupPath: backup });
+    assert.equal(result.restored, live);
+    assert.equal(existsSync(result.safetyCopy), true);
+    assert.deepEqual(readFileSync(result.safetyCopy), damagedBytes);
+
+    const restored = new DatabaseSync(live);
+    try {
+      assert.equal(restored.prepare("SELECT marker FROM tenants WHERE id='tenant'").get().marker, "known-good-backup");
+    } finally { restored.close(); }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
