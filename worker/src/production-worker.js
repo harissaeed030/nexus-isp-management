@@ -642,7 +642,7 @@ async function getCustomerProfile(env,path,oid){
   env.DB.prepare("SELECT * FROM customer_connection_history WHERE customer_id=? AND organization_id=? ORDER BY created_at DESC").bind(id,oid).all(),
   env.DB.prepare("SELECT * FROM subscription_history WHERE customer_id=? AND organization_id=? ORDER BY created_at DESC").bind(id,oid).all()
  ]);
- return json({success:true,data:{customer,subscriptions:subs.results||[],invoices:invoices.results||[],payments:payments.results||[],complaints:tickets.results||[],connectionHistory:connectionHistory.results||[],subscriptionHistory:subscriptionHistory.results||[]}});
+ return json({success:true,data:{customer,subscriptions:subs.results||[],invoices:invoices.results||[],payments:(payments.results||[]).map(publicPayment),complaints:tickets.results||[],connectionHistory:connectionHistory.results||[],subscriptionHistory:connectionHistory.results||[]}});
 }
 async function getCust(env,path,oid){const id=path.split('/')[3];const cu=await env.DB.prepare("SELECT *,first_name||' '||last_name AS full_name FROM customers WHERE id=? AND organization_id=?").bind(id,oid).first();if(!cu)return json({error:'Not found'},404);return json({success:true,data:cu})}
 async function updateCust(r,env,path,oid,uid,ip){
@@ -817,7 +817,7 @@ async function recPay(r,env,path,oid,uid,ip){
  const reference=s(b.reference||'').slice(0,120)||null;
  const idempotency=readPaymentIdempotencyKey(r,b);if(idempotency.error)return json({error:idempotency.error},400);
  const idempotencyHash=idempotency.key?await hashPaymentIdempotencyKey(idempotency.key):null;
- if(idempotencyHash){const prior=await env.DB.prepare('SELECT * FROM payments WHERE organization_id=? AND idempotency_key_hash=?').bind(oid,idempotencyHash).first();if(prior)return json({success:true,idempotent:true,data:publicPayment(prior)})}
+ if(idempotencyHash){const prior=await env.DB.prepare('SELECT * FROM payments WHERE organization_id=? AND idempotency_key_hash=?').bind(oid,idempotencyHash).first();if(prior)return json({...publicPayment(prior),idempotent:true})}
  const inv=await env.DB.prepare('SELECT * FROM invoices WHERE id=? AND organization_id=?').bind(iid,oid).first();
  if(!inv)return json({error:'Invoice not found'},404);
  if(['paid','void','cancelled'].includes(inv.status))return json({error:'Invoice is already settled or closed'},409);
@@ -832,7 +832,7 @@ async function recPay(r,env,path,oid,uid,ip){
    env.DB.prepare("UPDATE invoices SET status=CASE WHEN COALESCE((SELECT SUM(amount-COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.payment_id=payments.id AND r.organization_id=payments.organization_id AND r.status='completed'),0)) FROM payments WHERE invoice_id=? AND organization_id=? AND status='completed'),0)>=total THEN 'paid' ELSE 'pending' END,paid_at=CASE WHEN COALESCE((SELECT SUM(amount-COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.payment_id=payments.id AND r.organization_id=payments.organization_id AND r.status='completed'),0)) FROM payments WHERE invoice_id=? AND organization_id=? AND status='completed'),0)>=total THEN datetime('now') ELSE NULL END,updated_at=datetime('now') WHERE id=? AND organization_id=?").bind(iid,oid,iid,oid,iid,oid)
   ]);
  }catch(e){
-  if(idempotencyHash){const prior=await env.DB.prepare('SELECT * FROM payments WHERE organization_id=? AND idempotency_key_hash=?').bind(oid,idempotencyHash).first();if(prior)return json({success:true,idempotent:true,data:publicPayment(prior)})}
+  if(idempotencyHash){const prior=await env.DB.prepare('SELECT * FROM payments WHERE organization_id=? AND idempotency_key_hash=?').bind(oid,idempotencyHash).first();if(prior)return json({...publicPayment(prior),idempotent:true})}
   if(String(e.message).toLowerCase().includes('unique'))return json({error:'This transaction reference or payment has already been recorded'},409);throw e
  }
  if(!Number(results?.[0]?.meta?.changes||0))return json({error:'Invoice balance changed; refresh and enter the remaining balance'},409);
