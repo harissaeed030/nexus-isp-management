@@ -48,7 +48,9 @@ class D1Fixture {
     this.sqlite.exec("BEGIN IMMEDIATE");
     try {
       const results = statements.map(statement => {
-        const result = this.sqlite.prepare(statement.sql).run(...statement.values);
+        const query = this.sqlite.prepare(statement.sql);
+        if (/^\\s*SELECT/i.test(statement.sql)) return { success: true, results: query.all(...statement.values) };
+        const result = query.run(...statement.values);
         return { success: true, meta: { changes: Number(result.changes || 0) } };
       });
       this.sqlite.exec("COMMIT");

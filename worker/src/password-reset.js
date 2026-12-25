@@ -1,3 +1,4 @@
+import { reserveRateLimit } from "./rate-limit.js";
 const GENERIC_MESSAGE = "If an active account matches those details, password reset instructions will be sent to its registered email address.";
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
@@ -24,17 +25,6 @@ async function passwordHash(password) {
   }, key, 256);
   const hex = bytes => Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
   return { hash: hex(new Uint8Array(bits)), salt: hex(saltBytes) };
-}
-async function rateLimited(db, ip, email) {
-  await db.prepare("DELETE FROM login_attempts WHERE attempted_at<datetime('now','-1 day')").run();
-  const [byIp, byEmail] = await Promise.all([
-    db.prepare("SELECT COUNT(*) AS n FROM login_attempts WHERE ip_address=? AND attempted_at>=datetime('now','-15 minutes')").bind(ip).first(),
-    db.prepare("SELECT COUNT(*) AS n FROM login_attempts WHERE email=? AND attempted_at>=datetime('now','-15 minutes')").bind(email).first()
-  ]);
-  return Number(byIp?.n || 0) >= 30 || Number(byEmail?.n || 0) >= 10;
-}
-async function recordAttempt(db, ip, email) {
-  await db.prepare("INSERT INTO login_attempts(id,ip_address,email) VALUES(?,?,?)").bind(uuid(), ip, email).run();
 }
 function resetPageUrl(value) {
   try {
@@ -75,8 +65,11 @@ export async function requestPasswordReset(request, env, ip = "unknown") {
   // cannot exhaust the normal login throttle for a user's email or shared IP.
   const rateIp = "password-reset:" + ip;
   const rateEmail = "password-reset:" + rateKey;
-  if (await rateLimited(env.DB, rateIp, rateEmail)) return json({ success: true, message: GENERIC_MESSAGE });
-  await recordAttempt(env.DB, rateIp, rateEmail);
+  const resetReservation = await reserveRateLimit(env.DB, {
+    ip: rateIp, key: rateEmail, namespace: "password-reset",
+    ipLimit: 30, keyLimit: 10, ipWindowMinutes: 15, keyWindowMinutes: 15
+  });
+  if (!resetReservation.allowed) return json({ success: true, message: GENERIC_MESSAGE });
   const validWorkspace = !workspace || /^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/.test(workspace);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || !validWorkspace) {
     return json({ success: true, message: GENERIC_MESSAGE });
