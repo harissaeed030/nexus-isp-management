@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { MAX_EXPORT_ROWS, parseExportRange, queryExportRows } from "../src/export-utils.js";
 
 test("date filters accept valid inclusive UTC calendar dates", () => {
@@ -96,4 +97,21 @@ test("export query refuses unbounded SQL without deterministic ordering", async 
       { from: null, to: null }),
     /ORDER BY/
   );
+});
+
+test("both production and staging Workers use bounded date-aware export queries", async () => {
+  const root = new URL("../", import.meta.url);
+  for (const file of ["src/index.js", "src/production-worker.js"]) {
+    const source = await readFile(new URL(file, root), "utf8");
+    assert.match(source, /import \{ MAX_EXPORT_ROWS, parseExportRange, queryExportRows \} from "\.\/export-utils\.js"/);
+    assert.match(source, /async function exportCsv\(env,path,oid,url\)/);
+    assert.match(source, /parseExportRange\(url\.searchParams\)/);
+    assert.match(source, /rows\.length>MAX_EXPORT_ROWS/);
+    assert.match(source, /X-Content-Type-Options':'nosniff/);
+    assert.equal((source.match(/queryExportRows\(env,/g) || []).length, 9, file + " export routes");
+    const start = source.indexOf("async function exportCsv(");
+    const end = source.indexOf("async function listAudit(", start);
+    const exportBlock = source.slice(start, end);
+    assert.doesNotMatch(exportBlock, /env\.DB\.prepare\([\s\S]{0,500}\.all\(\)/);
+  }
 });
