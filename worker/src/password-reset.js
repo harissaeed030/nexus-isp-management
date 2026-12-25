@@ -108,15 +108,33 @@ export async function consumePasswordReset(request, env, ip = "unknown") {
   const password = typeof body?.newPassword === "string" ? body.newPassword : "";
   const wellFormed = TOKEN_PATTERN.test(token);
   const tokenHash = wellFormed ? await sha256Hex(token) : "";
+
+  // Enforce the source-IP limit before querying password_resets. This prevents
+  // random, well-formed token guesses from turning the lookup into an unthrottled
+  // database workload. A token digest is used only for the preflight key.
+  const ipReservation = await reserveRateLimit(env.DB, {
+    ip, key: tokenHash || "invalid", namespace: "password-reset-consume-ip",
+    ipLimit: 30, keyLimit: Number.MAX_SAFE_INTEGER,
+    ipWindowMinutes: 15, keyWindowMinutes: 15
+  });
+  if (!ipReservation.allowed) return json({ error: "Reset token is invalid or expired." }, 400);
+
   const candidate = wellFormed
     ? await env.DB.prepare("SELECT u.email FROM password_resets p JOIN users u ON u.id=p.user_id WHERE p.token=? AND p.used=0 AND julianday(p.expires_at)>julianday('now') AND u.status='active'").bind(tokenHash).first()
     : null;
-  const rateKey = typeof candidate?.email === "string" ? candidate.email.toLowerCase() : "invalid";
-  const consumeReservation = await reserveRateLimit(env.DB, {
-    ip, key: rateKey, namespace: "password-reset-consume",
-    ipLimit: 30, keyLimit: 10, ipWindowMinutes: 15, keyWindowMinutes: 15
-  });
-  if (!consumeReservation.allowed) return json({ error: "Reset token is invalid or expired." }, 400);
+
+  // Enforce the normalized account-email limit after resolving a valid token.
+  // The synthetic IP scope avoids double-counting the real source IP, which
+  // was already checked and reserved atomically above.
+  if (typeof candidate?.email === "string") {
+    const emailReservation = await reserveRateLimit(env.DB, {
+      ip: "email-scope", key: candidate.email.toLowerCase(),
+      namespace: "password-reset-consume-email",
+      ipLimit: Number.MAX_SAFE_INTEGER, keyLimit: 10,
+      ipWindowMinutes: 15, keyWindowMinutes: 15
+    });
+    if (!emailReservation.allowed) return json({ error: "Reset token is invalid or expired." }, 400);
+  }
   if (!wellFormed || password.length < 10 || password.length > 256) {
     return json({ error: "Reset token is invalid or expired, or the new password does not meet the requirements." }, 400);
   }

@@ -208,3 +208,51 @@ test("password reset throttling is isolated from login throttling", async () => 
     );
   } finally { globalThis.fetch = originalFetch; fixture.close(); }
 });
+
+
+test("token consumption enforces the IP limit before looking up guessed reset tokens", async () => {
+  const fixture = new D1Fixture();
+  try {
+    const ip = "203.0.113.60";
+    for (let i = 0; i < 30; i++) {
+      fixture.sqlite.prepare("INSERT INTO login_attempts(id,ip_address,email) VALUES(?,?,?)")
+        .run("blocked-" + i, "password-reset-consume-ip:" + ip, "password-reset-consume-ip:guess-" + i);
+    }
+    let tokenLookups = 0;
+    const originalPrepare = fixture.prepare.bind(fixture);
+    fixture.prepare = sql => {
+      const statement = originalPrepare(sql);
+      if (sql.includes("SELECT u.email FROM password_resets")) {
+        const originalFirst = statement.first.bind(statement);
+        statement.first = async (...values) => { tokenLookups++; return originalFirst(...values); };
+      }
+      return statement;
+    };
+    const response = await consumePasswordReset(
+      consumeRequest({ token: "A".repeat(43), newPassword: "New-Strong-Password-2026" }),
+      envFor(fixture), ip
+    );
+    assert.equal(response.status, 400);
+    assert.equal(tokenLookups, 0, "blocked source IP must not trigger token database lookups");
+    assert.equal(fixture.sqlite.prepare("SELECT password_hash FROM users WHERE id='user-1'").get().password_hash, "old-hash");
+  } finally { fixture.close(); }
+});
+
+test("token consumption enforces a separate normalized-email limit after token lookup", async () => {
+  const fixture = new D1Fixture();
+  try {
+    const token = "B".repeat(43), tokenHash = await digest(token);
+    fixture.sqlite.prepare("INSERT INTO password_resets(id,user_id,token,expires_at,used) VALUES(?,?,?,?,0)")
+      .run("email-limited", "user-1", tokenHash, "2099-01-01 00:00:00");
+    for (let i = 0; i < 10; i++) {
+      fixture.sqlite.prepare("INSERT INTO login_attempts(id,ip_address,email) VALUES(?,?,?)")
+        .run("email-blocked-" + i, "password-reset-consume-email:email-scope", "password-reset-consume-email:owner@vancom.test");
+    }
+    const response = await consumePasswordReset(
+      consumeRequest({ token, newPassword: "New-Strong-Password-2026" }),
+      envFor(fixture), "203.0.113.61"
+    );
+    assert.equal(response.status, 400);
+    assert.equal(fixture.sqlite.prepare("SELECT password_hash FROM users WHERE id='user-1'").get().password_hash, "old-hash");
+  } finally { fixture.close(); }
+});

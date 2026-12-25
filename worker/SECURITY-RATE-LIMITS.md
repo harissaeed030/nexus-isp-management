@@ -6,10 +6,10 @@ requests from bypassing authentication throttles.
 - Staff login: 30 attempts per source IP and 10 per normalized email in 15 minutes.
 - Customer portal login: 30 attempts per source IP and 10 per normalized identity in 15 minutes.
 - Workspace registration: 10 attempts per source IP in 60 minutes and 3 attempts per normalized email in 24 hours.
-- Password-reset requests and token consumption each use separate 30-per-IP and 10-per-email 15-minute limits.
+- Password-reset requests use 30-per-IP and 10-per-normalized-email 15-minute limits. Token consumption reserves the 30-per-IP bucket before any token lookup, then applies a separate 10-per-normalized-email bucket after resolving a valid token.
 - Namespaces isolate staff login, customer portal login, registration, and password-reset traffic.
 - A successful login releases only its own reservation. Failed attempts remain counted until the window expires.
-- D1 `batch()` inserts the reservation and reads both counters in one atomic transaction before password verification.
+- D1 `batch()` inserts each reservation only while both relevant counters are below their limits. Reset-token guesses are source-IP throttled before the token lookup; valid-token consumption is additionally limited by normalized account email.
 
 No schema migration is required: the existing `login_attempts(id, ip_address, email, attempted_at)`
 table is reused. Expired records older than one day are pruned during reservation.
