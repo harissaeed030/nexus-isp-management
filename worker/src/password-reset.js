@@ -116,8 +116,11 @@ export async function consumePasswordReset(request, env, ip = "unknown") {
   const rateKey = typeof candidate?.email === "string" ? candidate.email.toLowerCase() : "invalid";
   const rateIp = "password-reset:" + ip;
   const rateEmail = "password-reset:" + rateKey;
-  if (await rateLimited(env.DB, rateIp, rateEmail)) return json({ error: "Reset token is invalid or expired." }, 400);
-  await recordAttempt(env.DB, rateIp, rateEmail);
+  const consumeReservation = await reserveRateLimit(env.DB, {
+    ip: rateIp, key: rateEmail, namespace: "password-reset-consume",
+    ipLimit: 30, keyLimit: 10, ipWindowMinutes: 15, keyWindowMinutes: 15
+  });
+  if (!consumeReservation.allowed) return json({ error: "Reset token is invalid or expired." }, 400);
   if (!wellFormed || password.length < 10 || password.length > 256) {
     return json({ error: "Reset token is invalid or expired, or the new password does not meet the requirements." }, 400);
   }
