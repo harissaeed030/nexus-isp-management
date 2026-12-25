@@ -207,3 +207,15 @@ test("password recovery routes are wired in staging and production and exposed b
   assert.match(dashboard, /new URLSearchParams\(location\.hash\.slice\(1\)\)\.has\("reset"\)/);
   assert.match(service, /julianday\(expires_at\)>julianday\('now'\)/);
 });
+
+test("D1 complaint workflow uses tenant-scoped active assignees and lifecycle timestamps", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../src/production-worker.js", import.meta.url), "utf8");
+  const migration = await readFile(new URL("../../cloudflare/d1/migrations/0027_support_ticket_assignment_lifecycle.sql", import.meta.url), "utf8");
+  assert.match(source, /status='active'\)\.bind\(assignedTo,oid\)/);
+  assert.match(source, /assigned_at=CASE WHEN/);
+  assert.match(source, /resolved_at=CASE WHEN/);
+  assert.match(source, /resolutionNote/);
+  assert.match(migration, /BEFORE UPDATE OF organization_id,assigned_to ON support_tickets/);
+  assert.match(migration, /VALUES\(27,'0027_support_ticket_assignment_lifecycle'/);
+});

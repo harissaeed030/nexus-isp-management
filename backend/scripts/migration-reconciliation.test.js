@@ -51,10 +51,16 @@ test("migration versions 007-010 are unique, additive and restart-safe", () => {
     assert.equal(applyOnce(db, "008_financial_management", "008_financial_management.sql"), true);
     assert.equal(applyOnce(db, "009_session_hardening", "009_session_hardening.sql"), true);
     assert.equal(applyOnce(db, "010_payment_promises", "010_payment_promises.sql"), true);
+    assert.equal(applyOnce(db, "012_zone_finance", "012_zone_finance.sql"), true);
+    assert.equal(applyOnce(db, "013_ticket_assignment_workflow", "013_ticket_assignment_workflow.sql"), true);
+    assert.equal(applyOnce(db, "014_zone_finance_tenant_guards", "014_zone_finance_tenant_guards.sql"), true);
     assert.equal(applyOnce(db, "007_isp_business_modules", "007_isp_business_modules.sql"), false);
     assert.equal(applyOnce(db, "008_financial_management", "008_financial_management.sql"), false);
     assert.equal(applyOnce(db, "009_session_hardening", "009_session_hardening.sql"), false);
     assert.equal(applyOnce(db, "010_payment_promises", "010_payment_promises.sql"), false);
+    assert.equal(applyOnce(db, "012_zone_finance", "012_zone_finance.sql"), false);
+    assert.equal(applyOnce(db, "013_ticket_assignment_workflow", "013_ticket_assignment_workflow.sql"), false);
+    assert.equal(applyOnce(db, "014_zone_finance_tenant_guards", "014_zone_finance_tenant_guards.sql"), false);
 
     assert.equal(db.prepare("SELECT COUNT(*) n FROM invoices").get().n, 1);
     assert.equal(db.prepare("SELECT COUNT(*) n FROM payments").get().n, 1);
@@ -63,7 +69,15 @@ test("migration versions 007-010 are unique, additive and restart-safe", () => {
     assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='credit_notes'").get());
     assert.ok(db.prepare("SELECT 1 FROM pragma_table_info('sessions') WHERE name='last_seen_at'").get());
     assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='payment_promises'").get());
+    assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='zone_expenses'").get());
+    assert.ok(db.prepare("SELECT 1 FROM pragma_table_info('customers') WHERE name='coverage_area_id'").get());
     db.exec("INSERT INTO tenants(id,name,slug) VALUES('t2','Other','other')");
+    db.exec("INSERT INTO coverage_areas(id,tenant_id,name) VALUES('area','t','Test Zone')");
+    db.prepare("UPDATE customers SET coverage_area_id=? WHERE id=? AND tenant_id=?").run("area","c","t");
+    assert.equal(db.prepare("SELECT coverage_area_id FROM customers WHERE id='c'").get().coverage_area_id,"area");
+    assert.throws(() => db.prepare("INSERT INTO customers(id,tenant_id,customer_code,full_name,coverage_area_id) VALUES(?,?,?,?,?)").run("bad-customer","t2","C-2","Wrong Zone","area"), /customer area tenant mismatch/);
+    db.prepare("INSERT INTO zone_expenses(id,tenant_id,coverage_area_id,amount_pkr,category,description,incurred_at,actor_user_id) VALUES(?,?,?,?,?,?,?,?)").run("expense","t","area",100,"maintenance","Valid expense","2030-01-01","u");
+    assert.throws(() => db.prepare("UPDATE zone_expenses SET tenant_id=? WHERE id=?").run("t2","expense"), /expense area tenant mismatch/);
     db.exec("INSERT INTO users(id,tenant_id,email,password_hash,full_name) VALUES('u2','t2','other@test','hash','Other Owner')");
     assert.throws(
       () => db.prepare("INSERT INTO payment_promises(id,tenant_id,customer_id,amount_pkr,promise_date,created_by) VALUES(?,?,?,?,?,?)").run("bad","t2","c",100,"2030-01-01","u2"),
@@ -71,9 +85,11 @@ test("migration versions 007-010 are unique, additive and restart-safe", () => {
     );
     db.prepare("INSERT INTO payment_promises(id,tenant_id,customer_id,amount_pkr,promise_date,created_by) VALUES(?,?,?,?,?,?)").run("good","t","c",100,"2030-01-01","u");
 
+    assert.ok(db.prepare("SELECT 1 FROM pragma_table_info(\"support_tickets\") WHERE name=\"assigned_to_user_id\"").get());
+    assert.ok(db.prepare("SELECT 1 FROM pragma_table_info(\"support_tickets\") WHERE name=\"resolution_note\"").get());
     const versions = db.prepare("SELECT version FROM schema_migrations ORDER BY version").all().map(row => row.version);
     assert.equal(new Set(versions).size, versions.length);
-    assert.deepEqual(versions.slice(-4), ["007_isp_business_modules", "008_financial_management", "009_session_hardening", "010_payment_promises"]);
+    assert.deepEqual(versions.slice(-7), ["007_isp_business_modules", "008_financial_management", "009_session_hardening", "010_payment_promises", "012_zone_finance", "013_ticket_assignment_workflow", "014_zone_finance_tenant_guards"]);
   } finally {
     db.close();
   }

@@ -30,6 +30,11 @@ try {
   });
   assert.equal(setup.status, 201);
   const token = setup.data.token;
+  const zone = await request("/api/v1/operations/coverage-areas", "POST", {
+    name: "Latifabad Unit 8", code: "LAT-08"
+  }, token);
+  assert.equal(zone.status, 201);
+
 
   const create = await request("/api/v1/customers", "POST", {
     fullName: "Synthetic Subscriber",
@@ -38,6 +43,7 @@ try {
     address: "Unit 8 Latifabad",
     serviceAddress: "House 12, Unit 8, Latifabad",
     coverageArea: "Latifabad Unit 8",
+    coverageAreaId: zone.data.data.id,
     installationDate: "2026-11-01",
     status: "active",
     connectionStatus: "pending"
@@ -47,6 +53,18 @@ try {
   assert.match(customer.account_number, /^NXS-[0-9]{7}$/);
   assert.equal(customer.service_address, "House 12, Unit 8, Latifabad");
   assert.equal(customer.coverage_area, "Latifabad Unit 8");
+  assert.equal(customer.coverage_area_id, zone.data.data.id);
+  const zoneExpense = await request("/api/v1/operations/expenses", "POST", {
+    coverageAreaId: zone.data.data.id, amountPkr: 5000,
+    category: "fiber_material", description: "Synthetic test expense", incurredAt: "2026-12-20"
+  }, token);
+  assert.equal(zoneExpense.status, 201);
+  const zoneSummary = await request("/api/v1/operations/zone-summary", "GET", undefined, token);
+  assert.equal(zoneSummary.status, 200);
+  const zoneRow = zoneSummary.data.data.zones.find(x => x.id === zone.data.data.id);
+  assert.equal(zoneRow.customerCount, 1);
+  assert.equal(zoneRow.expensesPkr, 5000);
+
 
   const second = await request("/api/v1/customers", "POST", { fullName: "Second Subscriber" }, token);
   assert.equal(second.status, 201);
@@ -63,7 +81,7 @@ try {
     fullName: "Synthetic Subscriber Updated",
     connectionStatus: "active",
     serviceAddress: "Updated service address",
-    coverageArea: "Latifabad"
+    coverageArea: "Latifabad", coverageAreaId: zone.data.data.id
   }, token);
   assert.equal(update.status, 200);
   assert.equal(update.data.data.full_name, "Synthetic Subscriber Updated");
