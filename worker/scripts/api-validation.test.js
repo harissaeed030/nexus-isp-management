@@ -28,3 +28,13 @@ test("API guard leaves GET and bodyless DELETE alone", async () => {
   assert.equal(await validateApiRequest(new Request("https://nexus.test/api/customers")), null);
   assert.equal(await validateApiRequest(new Request("https://nexus.test/api/customers", { method: "DELETE" })), null);
 });
+
+test("both deployed Worker entry points enforce the shared request boundary", async () => {
+  const { readFile } = await import("node:fs/promises");
+  for (const file of ["../src/index.js", "../src/production-worker.js"]) {
+    const source = await readFile(new URL(file, import.meta.url), "utf8");
+    assert.match(source, /import \{ parsePagination, validateApiRequest \} from "\.\/api-guards\.js"/);
+    assert.match(source, /const invalid=await validateApiRequest\(request\)/);
+    assert.match(source, /function pg\(url,d=20\)\{return parsePagination\(url,d\)\}/);
+  }
+});
