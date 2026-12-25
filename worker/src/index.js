@@ -1,4 +1,5 @@
 import { requestPasswordReset, consumePasswordReset } from "./password-reset.js";
+import { parsePagination, validateApiRequest } from "./api-guards.js";
 import { readPaymentIdempotencyKey, hashPaymentIdempotencyKey, publicPayment } from "./payment-idempotency.js";
 // Production build: verified customer portal API; staging-only synthetic tenant cleanup endpoint is excluded.
 const FRONTEND_HTML = '<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NEXUS ISP</title><style>body{background:#0a1628;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}h1{color:#00c853}p{color:#8a9bb0}</style></head><body><div><h1>NEXUS ISP Management</h1><p>API is running. Frontend deployment in progress.</p><p>API base: <a href="/api/health" style="color:#00e676">/api/health</a></p></div></body></html>';
@@ -25,7 +26,7 @@ async function audit(env,oid,uid,act,det,ip){try{await env.DB.prepare('INSERT IN
 function vEmail(e){return/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e||'')}
 function vReq(o,f){return f.filter(x=>!o[x]&&o[x]!==0)}
 function s(v){return typeof v==='string'?v.trim():v}
-function pg(url,d=20){const page=Math.max(1,parseInt(url.searchParams.get('page')||'1'));const pp=Math.min(100,Math.max(1,parseInt(url.searchParams.get('per_page')||url.searchParams.get('pageSize')||String(d))));return{page,pp,pageSize:pp,off:(page-1)*pp}}
+function pg(url,d=20){return parsePagination(url,d)}
 
 
 export function corsHeaders(request,env){
@@ -256,6 +257,7 @@ export function normalizeApiMethod(path,method){
 let _migrated=false;
 export default{async scheduled(controller,env,ctx){ctx.waitUntil(runScheduledBilling(controller,env).catch(e=>console.error('NEXUS_SCHEDULED_BILLING_FAILED',{errorType:safeErrorType(e)})))},async fetch(request,env){const url=new URL(request.url);const path=normalizeApiPath(url.pathname);const m=normalizeApiMethod(path,request.method);
 if(m==='OPTIONS')return withCors(new Response(null,{status:204}),request,env);
+if(path.startsWith('/api/')){const guarded=await validateApiRequest(request);if(guarded.status)return withCors(json({error:guarded.error},guarded.status),request,env);request=guarded.request}
 if(path.startsWith('/api/')&&!_migrated){await runMigrations(env);_migrated=true}
 if(path==='/api/health'){let st='ok';try{const r=await env.DB.prepare('SELECT 1 AS ok').first();st=r?.ok===1?'ok':'bad'}catch{st='err'}return withCors(json({status:st==='ok'?'healthy':'degraded',database:st},st==='ok'?200:503),request,env)}
 if(path.startsWith('/api/'))return withCors(await handleApi(request,env,url,path,m),request,env);
