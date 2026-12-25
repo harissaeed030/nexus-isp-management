@@ -16,7 +16,7 @@ test("API guard rejects unsupported methods", async () => {
 test("API guard requires JSON for mutation bodies but permits bodyless logout", async () => {
   const invalid = await validateApiRequest(new Request("https://nexus.test/api/customers", { method: "POST", headers: { "Content-Type": "text/plain" }, body: "hello" }));
   assert.equal(invalid.status, 415);
-  assert.equal(await validateApiRequest(new Request("https://nexus.test/api/auth/logout", { method: "POST" })), null);
+  assert.equal((await validateApiRequest(new Request("https://nexus.test/api/auth/logout", { method: "POST" }))).status, undefined);
 });
 test("API guard rejects declared and streamed bodies over 1 MiB", async () => {
   const declared = await validateApiRequest(new Request("https://nexus.test/api/customers", { method: "POST", headers: { "Content-Type": "application/json", "Content-Length": String(1024 * 1024 + 1) }, body: "{}" }));
@@ -25,8 +25,10 @@ test("API guard rejects declared and streamed bodies over 1 MiB", async () => {
   assert.equal(streamed.status, 413);
 });
 test("API guard leaves GET and bodyless DELETE alone", async () => {
-  assert.equal(await validateApiRequest(new Request("https://nexus.test/api/customers")), null);
-  assert.equal(await validateApiRequest(new Request("https://nexus.test/api/customers", { method: "DELETE" })), null);
+  assert.equal((await validateApiRequest(new Request("https://nexus.test/api/customers"))).status, undefined);
+  assert.equal((await validateApiRequest(new Request("https://nexus.test/api/customers", { method: "DELETE" }))).status, undefined);
+  const guarded = await validateApiRequest(new Request("https://nexus.test/api/customers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "Test" }) }));
+  assert.equal(await guarded.request.json().then(body => body.name), "Test");
 });
 
 test("both deployed Worker entry points enforce the shared request boundary", async () => {
