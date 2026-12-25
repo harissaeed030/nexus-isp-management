@@ -52,7 +52,8 @@ test("atomic reservations enforce both IP and identity thresholds under concurre
     ));
     assert.equal(results.filter(result => result.allowed).length, 10);
     assert.equal(results.filter(result => !result.allowed).length, 30);
-    assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM login_attempts").get().n, 40);
+    assert.ok(results.filter(result => !result.allowed).every(result => result.id === null));
+    assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM login_attempts").get().n, 10);
   } finally { db.close(); }
 });
 
@@ -89,5 +90,6 @@ test("registration limits are stricter and use a separate namespace", async () =
     ));
     assert.equal(attempts.filter(result => result.allowed).length, 3);
     assert.equal(attempts.filter(result => !result.allowed).length, 3);
+    assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM login_attempts").get().n, 3);
   } finally { db.close(); }
 });

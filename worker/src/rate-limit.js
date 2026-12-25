@@ -19,18 +19,21 @@ export async function reserveRateLimit(db, {
   const ipWindow = windowModifier(ipWindowMinutes);
   const keyWindow = windowModifier(keyWindowMinutes);
 
-  // D1 batch runs these statements atomically. The inserted reservation is
-  // visible to both count queries before any password hashing or DB lookup.
+  // D1 batch serializes the cleanup and conditional INSERT as one transaction.
+  // The INSERT occurs only while both counters are below their limits, so
+  // concurrent requests cannot overrun the threshold and blocked traffic
+  // cannot grow the table with rejected-attempt rows.
   const results = await db.batch([
     db.prepare("DELETE FROM login_attempts WHERE attempted_at < datetime('now','-1 day')"),
-    db.prepare("INSERT INTO login_attempts(id,ip_address,email) VALUES(?,?,?)").bind(id, ipKey, identityKey),
-    db.prepare("SELECT COUNT(*) AS n FROM login_attempts WHERE ip_address=? AND attempted_at>=datetime('now',?)").bind(ipKey, ipWindow),
-    db.prepare("SELECT COUNT(*) AS n FROM login_attempts WHERE email=? AND attempted_at>=datetime('now',?)").bind(identityKey, keyWindow)
+    db.prepare(`INSERT INTO login_attempts(id,ip_address,email)
+      SELECT ?,?,?
+      WHERE (SELECT COUNT(*) FROM login_attempts WHERE ip_address=? AND attempted_at>=datetime('now',?)) < ?
+        AND (SELECT COUNT(*) FROM login_attempts WHERE email=? AND attempted_at>=datetime('now',?)) < ?`)
+      .bind(id, ipKey, identityKey, ipKey, ipWindow, ipLimit, identityKey, keyWindow, keyLimit)
   ]);
 
-  const ipCount = Number(results?.[2]?.results?.[0]?.n || 0);
-  const keyCount = Number(results?.[3]?.results?.[0]?.n || 0);
-  return { id, allowed: ipCount <= ipLimit && keyCount <= keyLimit, ipCount, keyCount };
+  const allowed = Number(results?.[1]?.meta?.changes || 0) === 1;
+  return { id: allowed ? id : null, allowed };
 }
 
 export async function releaseRateLimitReservation(db, id) {
