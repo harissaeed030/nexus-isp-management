@@ -10,6 +10,7 @@ import { env } from "./config/env.js";
 import { registerOperationsRoutes } from "./routes/operations.routes.js";
 import { registerCustomerRoutes } from "./routes/customer-subscription.routes.js";
 import { registerMikroTikRoutes } from "./routes/mikrotik.routes.js";
+import { registerWireGuardRoutes } from "./routes/wireguard.routes.js";
 import { registerOltRoutes } from "./routes/olt.routes.js";
 import { registerTr069Routes } from "./routes/tr069.routes.js";
 import { registerPortalRoutes } from "./routes/portal-notification.routes.js";
@@ -44,6 +45,7 @@ function auth(req,res,next){
 }
 function audit(u,action,type,rid){db.prepare("INSERT INTO audit_logs(id,tenant_id,actor_user_id,action,resource_type,resource_id) VALUES(?,?,?,?,?,?)").run(id(),u.tenant_id,u.id,action,type,rid||null);}
 app.get("/",(_q,r)=>r.sendFile(resolve(projectRoot,"index.html")));
+app.get("/wireguard.html",(_q,r)=>r.sendFile(resolve(projectRoot,"wireguard.html")));
 app.get("/portal",(_q,r)=>r.sendFile(resolve(projectRoot,"portal/index.html")));
 app.get("/notifications",(_q,r)=>r.sendFile(resolve(projectRoot,"notifications/index.html")));
 app.get("/api/v1/health",(_q,r)=>r.json({success:true,status:"running",database:"connected",timestamp:new Date().toISOString()}));
@@ -54,6 +56,7 @@ app.post("/api/v1/auth/logout",auth,(req,res)=>{db.prepare("DELETE FROM sessions
 app.get("/api/v1/dashboard",auth,(req,res)=>{const t=req.user.tenant_id,c=sql=>db.prepare(sql).get(t).n;res.json({success:true,stats:{customers:c("SELECT COUNT(*) n FROM customers WHERE tenant_id=?"),activeCustomers:c("SELECT COUNT(*) n FROM customers WHERE tenant_id=? AND status='active'"),packages:c("SELECT COUNT(*) n FROM packages WHERE tenant_id=? AND status='active'"),unpaidInvoices:c("SELECT COUNT(*) n FROM invoices WHERE tenant_id=? AND status IN ('unpaid','partial')"),openTickets:c("SELECT COUNT(*) n FROM support_tickets WHERE tenant_id=? AND status IN ('open','in_progress')"),revenuePkr:db.prepare("SELECT COALESCE((SELECT SUM(amount_pkr) FROM payments WHERE tenant_id=?),0)-COALESCE((SELECT SUM(amount_pkr) FROM payment_reversals WHERE tenant_id=?),0) n").get(t,t).n}});});
 registerCustomerRoutes(app,{db,auth,id,audit,fail});
 registerMikroTikRoutes(app,{db,auth,id,audit,fail});
+registerWireGuardRoutes(app,{db,auth,id,audit,fail});
 registerOltRoutes(app,{db,auth,id,audit,fail});
 registerTr069Routes(app,{db,auth,id,audit,fail});
 registerPortalRoutes(app,{db,auth,id,audit,fail,env});

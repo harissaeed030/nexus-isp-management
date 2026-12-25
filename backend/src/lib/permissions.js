@@ -88,6 +88,7 @@ export function permissionFor(path,method) {
   if(path==="/api/v1/billing/generate")return verb==="POST"?"billing.generate":null;
   if(path==="/api/v1/billing/runs")return verb==="GET"?"billing.read":null;
   if(matches("/api/v1/tickets"))return verb==="GET"?"tickets.read":["POST","PATCH"].includes(verb)?"tickets.manage":null;
+  if(matches("/api/v1/wireguard")) return "routers.manage";
   if(matches("/api/v1/routers")) {
     if(path === "/api/v1/routers") {
       return ({GET:"routers.read",POST:"routers.manage",PATCH:"routers.manage",DELETE:"routers.manage"})[verb] || null;

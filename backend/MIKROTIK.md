@@ -17,3 +17,7 @@ Responses from real router calls explicitly carry `source: live`. The mock adapt
 
 ## Limitations
 Customer-to-PPP-secret mapping and automatic customer status reconciliation require an explicit PPP username field on customer records and should be enabled as a separate audited workflow. Router commands are fixed in server code; callers cannot submit RouterOS command paths.
+
+
+## WireGuard private management tunnel
+See [WireGuard MikroTik deployment](../docs/WIREGUARD-MIKROTIK.md) and [security notes](../docs/WIREGUARD-SECURITY.md). WireGuard provisioning is separate from RouterOS API credentials and remains opt-in. The existing read-only adapter is unchanged.

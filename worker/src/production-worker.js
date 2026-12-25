@@ -218,7 +218,13 @@ async function runMigrations(env){
  ['invoices.period_index','CREATE UNIQUE INDEX IF NOT EXISTS idx_invoices_subscription_period ON invoices(organization_id,subscription_id,billing_period) WHERE subscription_id IS NOT NULL AND billing_period IS NOT NULL'],
  ['onu_devices.index','CREATE INDEX IF NOT EXISTS idx_onu_devices_org_status ON onu_devices(organization_id,status)'],
  ['invoices.number_index','CREATE UNIQUE INDEX IF NOT EXISTS idx_invoices_org_number ON invoices(organization_id,invoice_number)'],
- ['payments.reference_index',"CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_org_reference ON payments(organization_id,transaction_ref) WHERE transaction_ref IS NOT NULL AND transaction_ref<>''"]
+ ['payments.reference_index',"CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_org_reference ON payments(organization_id,transaction_ref) WHERE transaction_ref IS NOT NULL AND transaction_ref<>''"],
+ ['wireguard_sites',"CREATE TABLE IF NOT EXISTS wireguard_sites(id TEXT PRIMARY KEY,organization_id TEXT NOT NULL UNIQUE,endpoint_host TEXT NOT NULL,endpoint_port INTEGER NOT NULL DEFAULT 51820,server_public_key TEXT NOT NULL,address_pool TEXT NOT NULL DEFAULT '10.77.0.0/24',enabled INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT(datetime('now')),updated_at TEXT NOT NULL DEFAULT(datetime('now')),FOREIGN KEY(organization_id) REFERENCES organizations(id) ON DELETE CASCADE)"],
+ ['wireguard_peers',"CREATE TABLE IF NOT EXISTS wireguard_peers(id TEXT PRIMARY KEY,organization_id TEXT NOT NULL,site_id TEXT NOT NULL,router_id TEXT,name TEXT NOT NULL,public_key TEXT NOT NULL,assigned_ip TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',provisioning_approved_at TEXT,last_handshake_at TEXT,last_endpoint TEXT,created_at TEXT NOT NULL DEFAULT(datetime('now')),updated_at TEXT NOT NULL DEFAULT(datetime('now')),UNIQUE(site_id,public_key),UNIQUE(site_id,assigned_ip),FOREIGN KEY(organization_id) REFERENCES organizations(id) ON DELETE CASCADE,FOREIGN KEY(site_id) REFERENCES wireguard_sites(id) ON DELETE CASCADE)"],
+ ['wireguard_peers.global_key_index','CREATE UNIQUE INDEX IF NOT EXISTS idx_wg_peer_public_key_global ON wireguard_peers(public_key)'],
+ ['wireguard_events',"CREATE TABLE IF NOT EXISTS wireguard_events(id TEXT PRIMARY KEY,organization_id TEXT NOT NULL,peer_id TEXT,event_type TEXT NOT NULL,detail TEXT,created_at TEXT NOT NULL DEFAULT(datetime('now')),FOREIGN KEY(organization_id) REFERENCES organizations(id) ON DELETE CASCADE,FOREIGN KEY(peer_id) REFERENCES wireguard_peers(id) ON DELETE SET NULL)"],
+ ['wireguard_peers.index','CREATE INDEX IF NOT EXISTS idx_wg_peers_org_status ON wireguard_peers(organization_id,status)'],
+ ['wireguard_events.index','CREATE INDEX IF NOT EXISTS idx_wg_events_org_created ON wireguard_events(organization_id,created_at)']
  ];
  const results=[];
  for(const[name,sql]of migrations){
@@ -289,15 +295,102 @@ return new Response(FRONTEND_HTML,{headers:{'Content-Type':'text/html;charset=ut
  }catch(error){const timedOut=error?.name==='TimeoutError'||error?.name==='AbortError';console.error('NEXUS_OPENAI_CHAT_NETWORK_FAILED',{timedOut});return json({error:timedOut?'OpenAI took too long to respond':'Could not connect to OpenAI from the Worker'},502)}
 }
 
+export function nextWireGuardAddress(rows,pool='10.77.0.0/24'){
+ const m=/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/.exec(pool);
+ if(!m||Number(m[5])!==24||m.slice(1,5).some(v=>Number(v)>255))throw new Error('Only a valid IPv4 /24 WireGuard pool is supported');
+ const base=m.slice(1,5).map(Number),used=new Set(rows.map(r=>r.assigned_ip));
+ for(let n=2;n<255;n++){const ip=base.slice(0,3).join('.')+'.'+n;if(!used.has(ip))return ip}
+ throw new Error('WireGuard address pool is exhausted')
+}
+const wgValidKey=v=>typeof v==='string'&&/^[A-Za-z0-9+/]{43}=$/.test(v);
+const wgValidIPv4=v=>typeof v==='string'&&/^(?:\d{1,3}\.){3}\d{1,3}$/.test(v)&&v.split('.').every(part=>Number(part)<=255);
+const wgValidHost=v=>typeof v==='string'&&v.length<=253&&(wgValidIPv4(v)||(!/^(?:\d+\.){3}\d+$/.test(v)&&/^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(v)));
+const wgValidPool=v=>typeof v==='string'&&/^10\.\d{1,3}\.\d{1,3}\.0\/24$/.test(v)&&v.split('/')[0].split('.').every(part=>Number(part)<=255);
+const wgSafe=v=>String(v??'').replace(/[\r\n\t]/g,' ').slice(0,180);
+async function wireguardAgent(request,env){
+ const expected=env.NEXUS_WG_AGENT_TOKEN||'',supplied=(request.headers.get('Authorization')||'').replace(/^Bearer\s+/i,'');
+ if(expected.length<32||supplied.length!==expected.length)return json({error:'Invalid WireGuard observer credential'},401);
+ const a=new TextEncoder().encode(expected),b=new TextEncoder().encode(supplied);let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];if(diff!==0)return json({error:'Invalid WireGuard observer credential'},401);
+ const body=await parseBody(request);if(!wgValidKey(body?.publicKey)||typeof body?.handshakeAt!=='string'||!Number.isFinite(Date.parse(body.handshakeAt)))return json({error:'Valid publicKey and handshakeAt are required'},400);
+ const peer=await env.DB.prepare("SELECT * FROM wireguard_peers WHERE public_key=? AND status IN ('approved','online','offline')").bind(body.publicKey).first();if(!peer)return json({error:'Approved WireGuard peer not found'},404);
+ const stamp=Date.parse(body.handshakeAt);if(stamp>Date.now()+60000)return json({error:'Handshake timestamp is too far in the future'},400);if(peer.last_handshake_at&&stamp<Date.parse(peer.last_handshake_at))return json({error:'Stale handshake observation rejected'},409);
+ await env.DB.prepare("UPDATE wireguard_peers SET last_handshake_at=?,last_endpoint=?,status='online',updated_at=datetime('now') WHERE id=?").bind(new Date(stamp).toISOString(),wgSafe(body.endpoint),peer.id).run();
+ await env.DB.prepare("INSERT INTO wireguard_events(id,organization_id,peer_id,event_type,detail) VALUES(?,?,?,?,?)").bind(uuid(),peer.organization_id,peer.id,'handshake_verified','VPS observer reported a WireGuard handshake').run();
+ return json({success:true})
+}
+async function wireguardApi(request,env,path,m,orgId,userId,ip){
+ const user=await env.DB.prepare('SELECT role FROM users WHERE id=? AND organization_id=?').bind(userId,orgId).first();
+ if(!user||!['owner','admin'].includes(user.role))return json({error:'WireGuard management is restricted to the NEXUS owner/admin'},403);
+ const site=()=>env.DB.prepare('SELECT * FROM wireguard_sites WHERE organization_id=?').bind(orgId).first();
+ const event=async(peer,type,detail)=>env.DB.prepare('INSERT INTO wireguard_events(id,organization_id,peer_id,event_type,detail) VALUES(?,?,?,?,?)').bind(uuid(),orgId,peer||null,type,wgSafe(detail)).run();
+ if(path==='/api/wireguard'&&m==='GET'){
+  const s=await site();if(!s)return json({success:true,configured:false,data:{peers:[]}});
+  const rows=await env.DB.prepare('SELECT * FROM wireguard_peers WHERE organization_id=? ORDER BY created_at DESC').bind(orgId).all();
+  const peers=(rows.results||[]).map(p=>{const age=p.last_handshake_at?Date.now()-Date.parse(p.last_handshake_at):Infinity;return{id:p.id,name:p.name,routerId:p.router_id,publicKey:p.public_key,assignedIp:p.assigned_ip,status:p.status==='revoked'?'revoked':age<180000?'online':p.status==='pending'?'pending':p.status==='approved'?'approved':'offline',lastHandshakeAt:p.last_handshake_at,lastEndpoint:p.last_endpoint,provisioningApprovedAt:p.provisioning_approved_at,createdAt:p.created_at}});
+  return json({success:true,configured:true,data:{endpointHost:s.endpoint_host,endpointPort:s.endpoint_port,serverPublicKey:s.server_public_key,addressPool:s.address_pool,enabled:Boolean(s.enabled),peers}})
+ }
+ if(path==='/api/wireguard/router-status'&&m==='GET'){
+  const routerId=new URL(request.url).searchParams.get('routerId')||'';
+  if(!/^[a-zA-Z0-9_-]{1,128}$/.test(routerId)||!env.NEXUS_WG_GATEWAY_ROUTER_ID||routerId!==env.NEXUS_WG_GATEWAY_ROUTER_ID)return json({error:'No approved private WireGuard gateway is configured for this router'},409);
+  const router=await env.DB.prepare('SELECT id FROM network_devices WHERE id=? AND organization_id=?').bind(routerId,orgId).first();
+  if(!router)return json({error:'Router not found in this organization'},404);
+  let gatewayUrl;try{gatewayUrl=new URL(env.NEXUS_WG_GATEWAY_URL||'');if(gatewayUrl.protocol!=='https:')throw new Error('https required')}catch{return json({error:'Private WireGuard gateway is not configured securely'},503)}
+  if(typeof env.NEXUS_WG_GATEWAY_TOKEN!=='string'||env.NEXUS_WG_GATEWAY_TOKEN.length<32)return json({error:'Private WireGuard gateway credential is not configured'},503);
+  try{
+   const response=await fetch(new URL('/v1/router/status',gatewayUrl),{method:'GET',headers:{Authorization:'Bearer '+env.NEXUS_WG_GATEWAY_TOKEN,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(7000)});
+   if(!response.ok)return json({error:'Private router gateway unavailable',gatewayStatus:response.status},502);
+   const data=await response.json();
+   if(data?.ok!==true||!data?.device||!data?.wireguard)return json({error:'Private router gateway returned an invalid status response'},502);
+   await audit(env,orgId,userId,'wireguard_router_status','Read-only RouterOS status via private WireGuard gateway',ip);
+   return json({success:true,source:'private-wireguard-gateway',data})
+  }catch(error){return json({error:'Private WireGuard router status check failed',errorType:safeErrorType(error)},502)}
+ }
+ if(path==='/api/wireguard/site'&&m==='PUT'){
+  const b=await parseBody(request);if(!wgValidHost(b?.endpointHost)||!Number.isInteger(Number(b.endpointPort))||Number(b.endpointPort)<1||Number(b.endpointPort)>65535||!wgValidKey(b.serverPublicKey)||(b.addressPool!==undefined&&!wgValidPool(b.addressPool)))return json({error:'Provide a valid public endpoint, UDP port, server public key and IPv4 /24 pool'},400);
+  const s=await site();if(s)await env.DB.prepare('UPDATE wireguard_sites SET endpoint_host=?,endpoint_port=?,server_public_key=?,address_pool=?,updated_at=datetime(\'now\') WHERE organization_id=?').bind(b.endpointHost,Number(b.endpointPort),b.serverPublicKey,b.addressPool||s.address_pool,orgId).run();
+  else await env.DB.prepare('INSERT INTO wireguard_sites(id,organization_id,endpoint_host,endpoint_port,server_public_key,address_pool) VALUES(?,?,?,?,?,?)').bind(uuid(),orgId,b.endpointHost,Number(b.endpointPort),b.serverPublicKey,b.addressPool||'10.77.0.0/24').run();
+  await audit(env,orgId,userId,'configure_wireguard_endpoint','WireGuard endpoint metadata',ip);return json({success:true,data:{configured:true}})
+ }
+ if(path==='/api/wireguard/peers'&&m==='POST'){
+  const s=await site(),b=await parseBody(request);if(!s)return json({error:'Configure the public WireGuard endpoint first'},409);
+  if(typeof b?.name!=='string'||!b.name.trim()||b.name.trim().length>80||!wgValidKey(b.publicKey))return json({error:'A peer name and valid WireGuard public key are required'},400);
+  if(b.routerId){const router=await env.DB.prepare('SELECT id FROM network_devices WHERE id=? AND organization_id=?').bind(b.routerId,orgId).first();if(!router)return json({error:'Router not found in this workspace'},404)}
+  const dupe=await env.DB.prepare('SELECT id FROM wireguard_peers WHERE public_key=?').bind(b.publicKey).first();if(dupe)return json({error:'This public key is already registered'},409);
+  const used=await env.DB.prepare('SELECT assigned_ip FROM wireguard_peers WHERE site_id=?').bind(s.id).all();let assigned;try{assigned=nextWireGuardAddress(used.results||[],s.address_pool)}catch(e){return json({error:e.message},409)}
+  const pid=uuid();await env.DB.prepare('INSERT INTO wireguard_peers(id,organization_id,site_id,router_id,name,public_key,assigned_ip) VALUES(?,?,?,?,?,?,?)').bind(pid,orgId,s.id,b.routerId||null,b.name.trim(),b.publicKey,assigned).run();
+  await event(pid,'peer_created','Peer registered; no router configuration was changed');await audit(env,orgId,userId,'create_wireguard_peer','WireGuard peer:'+pid,ip);
+  return json({success:true,data:{id:pid,name:b.name.trim(),routerId:b.routerId||null,publicKey:b.publicKey,assignedIp:assigned,status:'pending'}},201)
+ }
+ const preview=path.match(/^\/api\/wireguard\/peers\/([^/]+)\/preview$/),approve=path.match(/^\/api\/wireguard\/peers\/([^/]+)\/approve$/),revoke=path.match(/^\/api\/wireguard\/peers\/([^/]+)$/);
+ if(preview&&m==='GET'){
+  const p=await env.DB.prepare('SELECT p.*,s.endpoint_host,s.endpoint_port,s.server_public_key FROM wireguard_peers p JOIN wireguard_sites s ON s.id=p.site_id WHERE p.id=? AND p.organization_id=?').bind(preview[1],orgId).first();if(!p)return json({error:'WireGuard peer not found'},404);if(p.status==='revoked')return json({error:'Revoked peers cannot be provisioned'},409);
+  const label=p.name.replace(/[^a-zA-Z0-9 _.-]/g,'');
+  const config=['# Preview only - no RouterOS commands executed','/interface wireguard add name=wg-nexus listen-port=51821 mtu=1420','/ip address add address='+p.address_pool.replace(/\.0\/24$/,'.1')+'/24 interface=wg-nexus comment="NEXUS VPN gateway"','/interface wireguard peers add interface=wg-nexus public-key="'+p.server_public_key+'" endpoint-address="'+p.endpoint_host+'" endpoint-port='+p.endpoint_port+' allowed-address='+p.assigned_ip+'/32 persistent-keepalive=25s'].join('\n');
+  return json({success:true,data:{peer:p,routerPublicKey:p.public_key,serverPublicKey:p.server_public_key,endpoint:p.endpoint_host+':'+p.endpoint_port,assignedIp:p.assigned_ip,configurationPreview:config,vpsPeerCommand:'wg set wg0 peer '+p.public_key+' allowed-ips '+p.assigned_ip+'/32',warning:'Preview only. Review for existing interface, peer, address and firewall conflicts before applying.'}})
+ }
+ if(approve&&m==='POST'){
+  const p=await env.DB.prepare('SELECT id,status FROM wireguard_peers WHERE id=? AND organization_id=?').bind(approve[1],orgId).first();if(!p)return json({error:'WireGuard peer not found'},404);if(p.status==='revoked')return json({error:'Revoked peer cannot be approved'},409);
+  await env.DB.prepare("UPDATE wireguard_peers SET status='approved',provisioning_approved_at=datetime('now'),updated_at=datetime('now') WHERE id=?").bind(p.id).run();await event(p.id,'provisioning_approved','Owner/admin approved manual provisioning');await audit(env,orgId,userId,'approve_wireguard_provisioning','WireGuard peer:'+p.id,ip);return json({success:true,data:{id:p.id,status:'approved'}})
+ }
+ if(revoke&&m==='DELETE'){
+  const p=await env.DB.prepare('SELECT id FROM wireguard_peers WHERE id=? AND organization_id=?').bind(revoke[1],orgId).first();if(!p)return json({error:'WireGuard peer not found'},404);
+  await env.DB.prepare("UPDATE wireguard_peers SET status='revoked',updated_at=datetime('now') WHERE id=?").bind(p.id).run();await event(p.id,'peer_revoked','Remove peer public key from VPS separately');await audit(env,orgId,userId,'revoke_wireguard_peer','WireGuard peer:'+p.id,ip);return json({success:true,data:{id:p.id,status:'revoked'}})
+ }
+ if(path==='/api/wireguard/events'&&m==='GET'){const rows=await env.DB.prepare('SELECT id,peer_id,event_type,detail,created_at FROM wireguard_events WHERE organization_id=? ORDER BY created_at DESC LIMIT 100').bind(orgId).all();return json({success:true,data:rows.results||[]})}
+ return json({error:'WireGuard route not found'},404)
+}
+
 async function handleApi(request,env,url,path,m){if(path.startsWith('/api/customer-portal/')){path='/api/portal'+path.slice('/api/customer-portal'.length);if(path==='/api/portal/login')path='/api/portal/auth/login';if(path==='/api/portal/logout')path='/api/portal/auth/logout';if(path==='/api/portal/complaints')path='/api/portal/tickets';}const ip=request.headers.get('CF-Connecting-IP')||'unknown';try{
 if(path==='/api/auth/password-reset/request'&&m==='POST')return await requestPasswordReset(request,env,ip);
 if(path==='/api/auth/reset-password'&&m==='POST')return await consumePasswordReset(request,env,ip);
 if(path==='/api/auth/register'&&m==='POST')return await authReg(request,env,ip);
 if(path==='/api/auth/login'&&m==='POST')return await authLogin(request,env,ip);
 if(path==='/api/portal/auth/login'&&m==='POST')return await portalLogin(request,env,ip);
+if(path==='/api/wireguard/agent/handshake'&&m==='POST')return await wireguardAgent(request,env);
 const auth=await getAuth(request,env);if(!auth)return json({error:'Authentication required'},401);
 if(auth.principalType==='customer')return await handlePortalApi(request,env,url,path,m,auth,ip);
 const{orgId,userId}=auth;const currentUser=await env.DB.prepare('SELECT role,status,token_version FROM users WHERE id=? AND organization_id=?').bind(userId,orgId).first();if(!currentUser||currentUser.status==='disabled')return json({error:'Account is inactive or no longer exists'},401);if(Number(auth.tokenVersion||0)!==Number(currentUser.token_version||0))return json({error:'Session expired. Please sign in again.'},401);const role=currentUser.role;
+if(path.startsWith('/api/wireguard'))return await wireguardApi(request,env,path,m,orgId,userId,ip);
 if(path==='/api/ai/chat'&&m==='POST'){if(!['owner','admin'].includes(role))return json({error:'Only owner or admin can use the AI assistant'},403);return await nexusOpenAIChat(request,env,orgId,userId,ip)}
 // Staging-only E2E teardown. This route is unreachable on production hostnames.
 if(!await roleAllowedWithOverrides(env,orgId,userId,role,path,m))return json({error:'Forbidden',message:'Your role does not have permission for this action'},403);
