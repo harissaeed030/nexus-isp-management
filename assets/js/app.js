@@ -310,6 +310,46 @@ if(v==="tr069"){
  content.querySelectorAll("[data-acs-params]").forEach(b=>b.onclick=async()=>{try{const d=await call("/api/v1/tr069/devices/"+encodeURIComponent(b.dataset.acsParams)+"/parameters");const entries=Object.entries(d.data||{});const target=$("#nxAcsParams");target.innerHTML='<section class="nx-panel"><h3>Read-only device parameters</h3><p>Credential-like fields are redacted by the API. This view does not change device settings.</p><input id="nxAcsParamSearch" placeholder="Filter parameter paths or values" style="width:100%;padding:10px;border:1px solid #dce5ea;border-radius:7px;margin:8px 0"><div id="nxAcsParamRows"></div></section>';const render=()=>{const q=$("#nxAcsParamSearch").value.trim().toLowerCase();const rows=entries.filter(([k,v])=>!q||(k+" "+String(v.value??"")+" "+String(v.type??"")).toLowerCase().includes(q)).map(([k,v])=>'<tr><td>'+esc(k)+'</td><td>'+esc(v.value??"")+'</td><td>'+esc(v.type||"—")+'</td></tr>').join("");$("#nxAcsParamRows").innerHTML=table(["PARAMETER","VALUE","TYPE"],rows||'<tr><td colspan="3">No matching parameters.</td></tr>')};$("#nxAcsParamSearch").oninput=render;render();target.scrollIntoView({behavior:"smooth",block:"start"});}catch(x){msg(x.message)}});
  for(const [attr,path,label] of [["data-acs-diag","diagnostics","Connection request"],["data-acs-reboot","reboot","Reboot"]])content.querySelectorAll("["+attr+"]").forEach(b=>b.onclick=async()=>{if(path==="reboot"&&!confirm("Send reboot task to this CPE?"))return;try{await call("/api/v1/tr069/devices/"+encodeURIComponent(b.getAttribute(attr))+"/"+path,{method:"POST"});msg(label+" task queued by ACS");}catch(x){msg(x.message)}});
 }
+
+if(v==="performance"){
+ const probe=async(name,path)=>{
+  const started=performance.now();
+  try{
+   const result=await call(path,{signal:AbortSignal.timeout(10000)});
+   return {name,ms:Math.round(performance.now()-started),ok:true,cached:!!result._offline};
+  }catch(error){
+   return {name,ms:Math.round(performance.now()-started),ok:false,error:String(error.message||"Request failed").slice(0,180)};
+  }
+ };
+ const probes=await Promise.all([
+  probe("API health","/api/health"),
+  probe("Dashboard API","/api/v1/dashboard"),
+  probe("Reports API","/api/v1/reports/summary"),
+  probe("Router inventory API","/api/v1/routers")
+ ]);
+ const nav=performance.getEntriesByType("navigation")[0];
+ const resources=performance.getEntriesByType("resource").filter(entry=>{try{return new URL(entry.name).origin===location.origin}catch{return false}});
+ const resourceBytes=resources.reduce((sum,entry)=>sum+(Number(entry.transferSize)||0),0);
+ const memory=performance.memory;
+ const connection=navigator.connection||navigator.mozConnection||navigator.webkitConnection;
+ const fmt=value=>Number.isFinite(value)?Math.round(value)+" ms":"—";
+ const state=item=>item.ok?(item.cached?"CACHED":"OK"):"UNAVAILABLE";
+ const probeRows=probes.map(item=>'<tr><td>'+esc(item.name)+'</td><td><span class="nx-perf-state '+(item.ok?"good":"bad")+'">'+state(item)+'</span></td><td>'+fmt(item.ms)+'</td><td>'+esc(item.error||"—")+'</td></tr>').join("");
+ const resourceRows=resources.slice(-12).map(entry=>{let path="/resource";try{path=new URL(entry.name).pathname}catch(_){}return '<tr><td>'+esc(path.slice(0,90))+'</td><td>'+fmt(entry.duration)+'</td><td>'+((Number(entry.transferSize)||0)/1024).toFixed(1)+' KB</td></tr>';}).join("");
+ const domReady=nav?fmt(nav.domContentLoadedEventEnd-nav.startTime):"Unavailable";
+ const pageLoad=nav?fmt(nav.loadEventEnd-nav.startTime):"Unavailable";
+ const apiOk=probes.filter(item=>item.ok).length;
+ const apiSlow=probes.filter(item=>item.ok&&item.ms>=1000).length;
+ const health=probes[0];
+ const recommendations=[];
+ if(!health.ok)recommendations.push("API health probe failed. Check Worker availability, configured API origin and network connectivity.");
+ if(apiSlow)recommendations.push("One or more API probes exceeded 1 second. Inspect Worker traces and D1 query plans before changing production settings.");
+ if(resources.some(entry=>entry.duration>1500))recommendations.push("Some same-origin browser resources exceed 1.5 seconds. Review asset size, caching headers and request waterfalls.");
+ if(connection&&connection.effectiveType&&["slow-2g","2g"].includes(connection.effectiveType))recommendations.push("The browser reports a constrained network. Prefer smaller assets and defer non-critical UI work.");
+ if(!recommendations.length)recommendations.push("No immediate issue was detected by these read-only browser and API probes. Repeat during representative traffic for a useful baseline.");
+ page("Performance Analyzer","Read-only diagnostics for browser rendering and authenticated NEXUS API responsiveness.",'<section class="nx-perf-hero"><div><span>LIVE DIAGNOSTICS</span><b>'+apiOk+' / '+probes.length+' API probes available</b><small>Measurements are from this browser session; they are not a server-wide SLA.</small></div><span class="nx-perf-pulse">● '+(health.ok?"API RESPONDING":"API CHECK FAILED")+'</span></section><div class="nx-perf-grid"><article class="nx-perf-card"><small>DOM ready</small><b>'+domReady+'</b><span>Browser navigation timing</span></article><article class="nx-perf-card"><small>Page load</small><b>'+pageLoad+'</b><span>Browser navigation timing</span></article><article class="nx-perf-card"><small>Same-origin resources</small><b>'+resources.length+'</b><span>'+ (resourceBytes/1024).toFixed(1)+' KB reported transfer size</span></article><article class="nx-perf-card"><small>JS heap</small><b>'+(memory?((memory.usedJSHeapSize/1048576).toFixed(1)+" MB"):"Not exposed")+'</b><span>'+(memory?("Limit "+(memory.jsHeapSizeLimit/1048576).toFixed(0)+" MB"):"Browser privacy/support limitation")+'</span></article></div><section class="nx-perf-panel"><div class="nx-perf-heading"><div><span>API RESPONSE CHECKS</span><h2>Endpoint latency</h2></div><small>Uses the current signed-in session and existing server-side permission checks.</small></div>'+table(["CHECK","RESULT","DURATION","DETAIL"],probeRows)+'</section><section class="nx-perf-panel"><div class="nx-perf-heading"><div><span>BROWSER WATERFALL</span><h2>Recent same-origin resources</h2></div><small>Only local resource paths are displayed; external URLs are excluded.</small></div>'+table(["RESOURCE PATH","DURATION","TRANSFER"],resourceRows||'<tr><td colspan="3">No same-origin resource timing entries are available.</td></tr>')+'</section><section class="nx-perf-panel"><div class="nx-perf-heading"><div><span>NETWORK CONTEXT</span><h2>Recommendations</h2></div></div><ul class="nx-perf-recommendations">'+recommendations.map(item=>'<li>'+esc(item)+'</li>').join("")+'</ul><p class="nx-perf-note">Connection hint: '+esc(connection?(connection.effectiveType||"unknown")+" · "+(connection.downlink||"unknown")+" Mbps":"Not exposed by this browser")+'. Timings vary with cache, permissions, device load and network conditions.</p></section><p class="nx-perf-footnote">Safety: GET-only checks. No load tests, customer-data mutations, D1 writes, device configuration changes or telemetry storage.</p>');
+}
+
 if(v==="reports"){let d=(await call("/api/v1/reports/summary")).data;page("Reports","Revenue and outstanding receivables.",'<div class="nx-grid"><div class="nx-kpi"><small>Payments received</small><b>'+money(d.revenuePkr)+'</b></div><div class="nx-kpi"><small>Outstanding</small><b>'+money(d.outstandingPkr)+'</b></div></div>'+table(["MONTH","REVENUE"],d.monthlyRevenue.map(x=>'<tr><td>'+esc(x.month)+'</td><td>'+money(x.revenue)+'</td></tr>').join(""))+table(["INVOICE STATUS","COUNT"],d.invoiceCounts.map(x=>'<tr><td>'+esc(x.status)+'</td><td>'+x.count+'</td></tr>').join("")))}
 if(v==="tickets"){
  let z=await Promise.all([call("/api/v1/tickets"),call("/api/v1/customers")]),d=z[0].data,c=z[1].data;
@@ -359,6 +399,6 @@ $("#nxPay")?.addEventListener("submit",async e=>{e.preventDefault();let b=Object
  }
  initAiAssistant();
 
-document.querySelectorAll(".nav-item").forEach(a=>a.addEventListener("click",e=>{let v=(a.getAttribute("href")||"#").slice(1)||"dashboard";if(v==="support")v="tickets";if(["dashboard","customers","subscriptions","billing","tickets","packages","routers","staff","reports","audit","tr069"].includes(v)){e.preventDefault();load(v);$("#sidebar")?.classList.remove("open")}}));
+document.querySelectorAll(".nav-item").forEach(a=>a.addEventListener("click",e=>{let v=(a.getAttribute("href")||"#").slice(1)||"dashboard";if(v==="support")v="tickets";if(["dashboard","customers","subscriptions","billing","tickets","packages","routers","staff","reports","performance","audit","tr069"].includes(v)){e.preventDefault();load(v);$("#sidebar")?.classList.remove("open")}}));
 if(token){if(shell)shell.style.display="";load("dashboard")}else{auth(false);if(new URLSearchParams(location.hash.slice(1)).has("reset"))resetForm()}
 })();
