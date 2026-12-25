@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtempSync, rmSync, existsSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withTransaction } from "../src/lib/transactions.js";
@@ -69,7 +69,7 @@ test("restore recovers a corrupt live database while preserving its original byt
     const result = restoreDatabaseBackup({ databasePath: live, backupPath: backup });
     assert.equal(result.restored, live);
     assert.equal(existsSync(result.safetyCopy), true);
-    assert.deepEqual((await import("node:fs")).readFileSync(result.safetyCopy), damagedBytes);
+    assert.deepEqual(readFileSync(result.safetyCopy), damagedBytes);
 
     const restored = new DatabaseSync(live);
     try {
