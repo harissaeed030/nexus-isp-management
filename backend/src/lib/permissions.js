@@ -63,7 +63,7 @@ export function permissionFor(path,method) {
   const verb=String(method||"GET").toUpperCase();
   const matches=base=>path===base||path.startsWith(base+"/");
   if(path==="/api/v1/dashboard")return verb==="GET"?"dashboard.read":null;
-  if(path==="/api/v1/ai/chat")return verb==="POST"?"ai.chat":null;
+  if(matches("/api/v1/ai"))return ["GET","POST"].includes(verb)?"ai.chat":null;
   if(matches("/api/v1/exports")){
     if(verb!=="GET")return null;
     if(path==="/api/v1/exports/customers.csv")return "customers.read";
@@ -87,6 +87,8 @@ export function permissionFor(path,method) {
   if(matches("/api/v1/unallocated-payments"))return verb==="GET"?"billing.read":verb==="POST"?"billing.adjust":null;
   if(path==="/api/v1/billing/generate")return verb==="POST"?"billing.generate":null;
   if(path==="/api/v1/billing/runs")return verb==="GET"?"billing.read":null;
+  const ticketDraftId=path.startsWith("/api/v1/tickets/")&&path.endsWith("/ai-draft")?path.slice("/api/v1/tickets/".length,-"/ai-draft".length):"";
+  if(ticketDraftId&&!ticketDraftId.includes("/"))return verb==="POST"?"tickets.read":null;
   if(matches("/api/v1/tickets"))return verb==="GET"?"tickets.read":["POST","PATCH"].includes(verb)?"tickets.manage":null;
   if(matches("/api/v1/routers")) {
     if(path === "/api/v1/routers") {
