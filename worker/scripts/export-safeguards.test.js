@@ -46,9 +46,9 @@ test("export query applies tenant scope, inclusive date range, stable order, and
     { from: "2026-01-01", to: "2026-01-31" }
   );
   assert.deepEqual(rows, [{ id: "row-1" }]);
-  assert.match(captured.sql, /c\\.created_at\\) >= date\\(\\?/);
-  assert.match(captured.sql, /c\\.created_at\\) <= date\\(\\?/);
-  assert.match(captured.sql, /ORDER BY c\\.created_at DESC LIMIT \\?/);
+  assert.match(captured.sql, /c\.created_at\) >= date\(\?/);
+  assert.match(captured.sql, /c\.created_at\) <= date\(\?/);
+  assert.match(captured.sql, /ORDER BY c\.created_at DESC LIMIT \?/);
   assert.deepEqual(captured.values, ["tenant-1", "2026-01-01", "2026-01-31", MAX_EXPORT_ROWS + 1]);
 });
 
@@ -65,9 +65,27 @@ test("export query supports unfiltered requests but still enforces the row cap",
     "tenant-2",
     { from: null, to: null }
   );
-  assert.doesNotMatch(captured.sql, /date\\(/);
-  assert.match(captured.sql, /LIMIT \\?/);
+  assert.doesNotMatch(captured.sql, /date\(/);
+  assert.match(captured.sql, /LIMIT \?/);
   assert.deepEqual(captured.values, ["tenant-2", MAX_EXPORT_ROWS + 1]);
+});
+
+test("export query preserves extra bound filters such as network device type", async () => {
+  let captured;
+  const db = {
+    prepare(sql) {
+      return { bind(...values) { return { async all() { captured = { sql, values }; return { results: [] }; } }; } };
+    }
+  };
+  await queryExportRows(
+    db,
+    "SELECT name FROM network_devices WHERE organization_id=? AND device_type=? ORDER BY created_at DESC",
+    "tenant-3",
+    { from: "2026-02-01", to: null },
+    ["olt"]
+  );
+  assert.match(captured.sql, /device_type=\? AND date\(network_devices\.created_at\) >= date\(\?/);
+  assert.deepEqual(captured.values, ["tenant-3", "olt", "2026-02-01", MAX_EXPORT_ROWS + 1]);
 });
 
 test("export query refuses unbounded SQL without deterministic ordering", async () => {
