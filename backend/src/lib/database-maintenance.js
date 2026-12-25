@@ -60,34 +60,85 @@ export function restoreDatabaseBackup({ databasePath, backupPath }) {
   validateDatabaseFile(backup);
   mkdirSync(dirname(database), { recursive: true });
 
-  // Ensure the active database is checkpointed before replacing its main file.
-  if (existsSync(database)) {
-    const active = new DatabaseSync(database);
-    try {
-      active.exec("PRAGMA busy_timeout=10000");
-      active.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get();
-    } finally {
-      active.close();
-    }
-    rmSync(database + "-wal", { force: true });
-    rmSync(database + "-shm", { force: true });
-  }
-
-  const safetyCopy = existsSync(database)
-    ? createDatabaseBackup(database, database + ".pre-restore-" + stamp() + ".sqlite")
-    : null;
   const temporary = database + ".restore-" + stamp() + ".tmp";
+  const replaced = database + ".replaced-" + stamp();
+  let safetyCopy = null;
+  let movedLive = false;
+  const sidecars = ["-wal", "-shm"];
+
+  // Validate the restore candidate before changing any live database files.
   try {
     copyFileSync(backup, temporary);
     chmodSync(temporary, 0o600);
     validateDatabaseFile(temporary);
-    if (existsSync(database)) renameSync(database, database + ".replaced-" + stamp());
-    renameSync(temporary, database);
-    validateDatabaseFile(database);
-    return { restored: database, safetyCopy };
   } catch (error) {
     rmSync(temporary, { force: true });
-    if (safetyCopy && !existsSync(database)) copyFileSync(safetyCopy, database);
     throw error;
+  }
+
+  if (existsSync(database)) {
+    try {
+      const active = new DatabaseSync(database);
+      try {
+        active.exec("PRAGMA busy_timeout=10000");
+        const checkpoint = active.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get();
+        if (checkpoint?.busy) throw new Error("Database is in use. Stop the server and retry.");
+      } finally {
+        active.close();
+      }
+      // Keep a validated SQLite safety backup before replacing a healthy database.
+      safetyCopy = createDatabaseBackup(database, database + ".pre-restore-" + stamp() + ".sqlite");
+    } catch (error) {
+      const code = Number(error?.errcode) & 255;
+      const damaged = [11, 26].includes(code) ||
+        /database disk image is malformed|file is not a database|integrity_check|foreign_key_check|missing required tables/i.test(String(error?.message || ""));
+      if (!damaged) {
+        rmSync(temporary, { force: true });
+        throw error;
+      }
+      // A corrupt live database cannot be opened for VACUUM INTO. Preserve its raw
+      // bytes and any WAL/SHM sidecars before attempting recovery from the backup.
+      safetyCopy = database + ".damaged-" + stamp();
+      try {
+        copyFileSync(database, safetyCopy);
+        for (const suffix of sidecars) {
+          if (existsSync(database + suffix)) copyFileSync(database + suffix, safetyCopy + suffix);
+        }
+      } catch (copyError) {
+        rmSync(temporary, { force: true });
+        throw new Error("Could not preserve the damaged database before restore: " + copyError.message, { cause: error });
+      }
+    }
+  }
+
+  try {
+    if (existsSync(database)) {
+      renameSync(database, replaced);
+      movedLive = true;
+    }
+    for (const suffix of sidecars) {
+      if (existsSync(database + suffix)) {
+        renameSync(database + suffix, replaced + suffix);
+      }
+    }
+    renameSync(temporary, database);
+    chmodSync(database, 0o600);
+    validateDatabaseFile(database);
+    return { restored: database, safetyCopy, replacedDatabase: movedLive ? replaced : null };
+  } catch (error) {
+    // Roll back the swap if the final file cannot be installed or validated.
+    rmSync(database, { force: true });
+    for (const suffix of sidecars) rmSync(database + suffix, { force: true });
+    try {
+      if (movedLive && existsSync(replaced)) renameSync(replaced, database);
+      for (const suffix of sidecars) {
+        if (existsSync(replaced + suffix)) renameSync(replaced + suffix, database + suffix);
+      }
+    } catch (rollbackError) {
+      throw new Error("Restore failed and automatic rollback also failed. Original database files remain at " + replaced + ": " + rollbackError.message, { cause: error });
+    }
+    throw error;
+  } finally {
+    rmSync(temporary, { force: true });
   }
 }
