@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   verify:
-    runs-on: instabox-medium
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -50,7 +50,7 @@ jobs:
 
   live-smoke:
     name: Verify production and staging endpoints
-    runs-on: instabox-medium
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Check production and staging Workers and Pages
@@ -138,7 +138,7 @@ jobs:
 
   staging-portal-e2e:
     name: Tenant isolation and customer portal E2E
-    runs-on: instabox-medium
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
