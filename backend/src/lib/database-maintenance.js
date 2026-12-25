@@ -64,6 +64,8 @@ export function restoreDatabaseBackup({ databasePath, backupPath }) {
   const replaced = database + ".replaced-" + stamp();
   let safetyCopy = null;
   let movedLive = false;
+  let installed = false;
+  const movedSidecars = [];
   const sidecars = ["-wal", "-shm"];
 
   // Validate the restore candidate before changing any live database files.
@@ -119,19 +121,23 @@ export function restoreDatabaseBackup({ databasePath, backupPath }) {
     for (const suffix of sidecars) {
       if (existsSync(database + suffix)) {
         renameSync(database + suffix, replaced + suffix);
+        movedSidecars.push(suffix);
       }
     }
     renameSync(temporary, database);
+    installed = true;
     chmodSync(database, 0o600);
     validateDatabaseFile(database);
     return { restored: database, safetyCopy, replacedDatabase: movedLive ? replaced : null };
   } catch (error) {
     // Roll back the swap if the final file cannot be installed or validated.
-    rmSync(database, { force: true });
-    for (const suffix of sidecars) rmSync(database + suffix, { force: true });
+    if (installed) {
+      rmSync(database, { force: true });
+      for (const suffix of sidecars) rmSync(database + suffix, { force: true });
+    }
     try {
       if (movedLive && existsSync(replaced)) renameSync(replaced, database);
-      for (const suffix of sidecars) {
+      for (const suffix of movedSidecars) {
         if (existsSync(replaced + suffix)) renameSync(replaced + suffix, database + suffix);
       }
     } catch (rollbackError) {
